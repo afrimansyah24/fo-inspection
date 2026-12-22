@@ -1,0 +1,430 @@
+/* AMMAN FO Inspection — reports, findings, maintenance, shutdown, pdf, settings views */
+(function () {
+  'use strict';
+  const { $, $$, esc, icon } = U;
+
+  // ---------- helpers ----------
+  function chipBtn(label, active, attrs) { return `<button class="chip ${active ? 'active' : ''}" ${attrs || ''}>${esc(label)}</button>`; }
+  function areaChip(a) { return `<span class="badge ${a === 'FSF' ? 'b-soft' : a === 'FCF' ? 'b-progress' : 'b-shutdown'}">${esc(a)}</span>`; }
+  function ticketRow(t, small) {
+    const pc = U.progressClass(t.status);
+    return `<tr data-act="open-ticket" data-id="${esc(t.ticket_id)}" style="cursor:pointer">
+      <td><b class="mono small">${esc(t.ticket_id)}</b><div class="small muted">${esc(U.fmtDateShort(t.report_date))} · ${esc(U.curShiftLabel(t.shift))} ${esc(U.typeLabel(t.inspection_type))}</div></td>
+      <td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(t.param_label)}</div></td>
+      <td class="small">${esc(t.reporter_name)}<div>${U.crewBadge(t.reporter_crew)}</div></td>
+      <td>${photoThumb(t.latest_photo_id, t.photos)}</td>
+      <td>${U.statusBadge(t.status)}${t.severity ? ` ${U.sevBadge(t.severity)}` : ''}</td>
+      <td style="min-width:140px">${U.progressRow(t.progress || 0, pc)}</td>
+      <td><button class="btn btn-gold btn-sm">Detail</button></td></tr>`;
+  }
+  function photoThumb(id, photos) {
+    const p = (photos || []).find((x) => x.photo_id === id) || (photos || [])[photos.length - 1];
+    if (!p) return '<span class="thumb">—</span>';
+    return `<span class="thumb" data-photo-preview="${esc(U.photoUrl(p))}"><img src="${esc(U.photoUrl(p))}" alt="foto"></span>`;
+  }
+  function bindPhotoPreviews(root) { $$('[data-photo-preview]', root || document).forEach((t) => t.onclick = (e) => { e.stopPropagation(); openPhotoViewer(t.dataset.photoPreview); }); }
+
+  // ---------- reports list ----------
+  const rf = { mine: false, status: '', area: '' };
+  App.views.reports = async () => {
+    const data = await Api.reports.list({ mineOnly: false });
+    let list = data.reports || [];
+    if (rf.mine) list = list.filter((r) => r.mine);
+    if (rf.status) list = list.filter((r) => r.status === rf.status);
+    if (rf.area) list = list.filter((r) => r.area === rf.area);
+    const rows = list.map((r) => `<tr style="cursor:pointer" data-act="open-report-row" data-id="${esc(r.report_id)}" data-status="${esc(r.status)}">
+        <td><b class="mono small">${esc(r.report_id)}</b></td>
+        <td>${areaChip(r.area)}<div class="small muted">${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</div></td>
+        <td>${esc(U.fmtDate(r.report_date))}</td>
+        <td><b class="small">${esc(r.fo_name)}</b><div class="small muted mono">${esc(r.fo_badge)} ${r.fo_crew ? '· Grup ' + esc(r.fo_crew) : ''}</div></td>
+        <td>${U.statusBadge(r.status)}</td>
+        <td class="small muted">${esc(U.fmtDateTime(r.updated_at))}</td>
+        <td><button class="btn ${r.status === 'SUBMITTED' ? 'btn-soft' : 'btn-gold'} btn-sm" data-act="open-report" data-id="${esc(r.report_id)}">${r.status === 'SUBMITTED' ? 'Lihat' : 'Lanjutkan'}</button></td>
+      </tr>`).join('');
+    const my = data.reports.filter((r) => r.mine && r.status !== 'SUBMITTED');
+    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title">Laporan &amp; Draft</h1><div class="page-sub">Riwayat laporan inspeksi dan draft yang bisa dilanjutkan — draft tidak hilang setelah logout.</div></div>
+      <button class="btn btn-gold" data-nav="start">${icon('plus')} Mulai Inspeksi</button></div>
+      ${my.length ? `<div class="glass card"><div class="card-title">Draft yang belum selesai (${my.length})</div><div class="grid g-2 mt-12">${my.map((r) => `<div class="area-card active" style="cursor:default"><span class="area-ico">${esc(r.area)}</span><div class="grow"><b class="small">${esc(r.area)} · ${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</b><div class="small muted">${esc(U.fmtDate(r.report_date))} · ${esc(r.fo_name)} · ${esc(U.fmtDateTime(r.updated_at))}</div></div><button class="btn btn-gold btn-sm" data-act="open-report" data-id="${esc(r.report_id)}">Lanjutkan Draft</button></div>`).join('')}</div></div>` : ''}
+      <div class="glass card">
+        <div class="flex justify-between items-center wrap gap-8"><div class="flex gap-8 wrap">${chipBtn('Semua', rf.status === '', `data-f="status" data-v=""`)}${chipBtn('Draft', rf.status === 'DRAFT', `data-f="status" data-v="DRAFT"`)}${chipBtn('Submitted', rf.status === 'SUBMITTED', `data-f="status" data-v="SUBMITTED"`)}${chipBtn('Reopened', rf.status === 'REOPENED', `data-f="status" data-v="REOPENED"`)}</div>
+        <div class="flex gap-8">${chipBtn('Semua Area', rf.area === '', `data-f="area" data-v=""`)}${chipBtn('FSF', rf.area === 'FSF', `data-f="area" data-v="FSF"`)}${chipBtn('FCF', rf.area === 'FCF', `data-f="area" data-v="FCF"`)}${chipBtn('GH', rf.area === 'GH', `data-f="area" data-v="GH"`)}</div></div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Laporan</th><th>Area / Slot</th><th>Tanggal Kerja</th><th>FO Pengisi (PIC)</th><th>Status</th><th>Update Terakhir</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty">Belum ada laporan.</div></td></tr>'}</tbody></table></div>
+        <div class="fc-cards mt-12" style="display:none">${list.map((r) => `<div class="pcard"><div class="flex justify-between items-center"><div>${areaChip(r.area)} <b class="small">${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</b></div>${U.statusBadge(r.status)}</div><div class="small muted mt-8">${esc(U.fmtDate(r.report_date))} · ${esc(r.fo_name)} · Grup ${esc(r.fo_crew || '—')}</div><button class="btn ${r.status === 'SUBMITTED' ? 'btn-soft' : 'btn-gold'} btn-sm btn-block mt-8" data-act="open-report" data-id="${esc(r.report_id)}">${r.status === 'SUBMITTED' ? 'Lihat Laporan' : 'Lanjutkan Draft'}</button></div>`).join('')}</div>
+      </div>`;
+  };
+  function bindReportsList() {
+    $$('[data-f]').forEach((b) => b.onclick = () => { rf[b.dataset.f] = b.dataset.v; App.render(); });
+    $$('[data-act="open-report"]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); App.openReport(b.dataset.id); });
+    $$('[data-act="open-report-row"]').forEach((tr) => tr.onclick = () => App.openReport(tr.dataset.id));
+    const cards = document.querySelector('.fc-cards');
+    const table = document.querySelector('.table-wrap');
+    if (window.matchMedia('(max-width:1023px)').matches) { if (table) table.style.display = 'none'; if (cards) cards.style.display = ''; }
+  };
+
+  // ---------- report detail (read-only + PDF) ----------
+  App.views.reportDetail = async (id) => {
+    let data; try { data = await Api.reports.get(id); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
+    const r = data.report; const u = App.state.user;
+    const tpl = window.FO_TEMPLATES[r.area];
+    // values summary by section
+    let valRows = ''; const bySec = {};
+    for (const g of tpl.groups) for (const leaf of U.leavesOfGroup(g)) {
+      if (leaf.inputType === 'static') continue;
+      const v = (r.values || {})[leaf.id]; if (!U.isValueFilled(leaf, v)) continue;
+      (bySec[g.section] = bySec[g.section] || []).push({ leaf, g, v });
+    }
+    for (const s of tpl.sections) {
+      const arr = bySec[s.no]; if (!arr) continue;
+      valRows += `<tr class="sec-row"><td colspan="4" style="padding:8px 10px;font-weight:800;background:#FFF8DC">${esc(s.no)}. ${esc(s.code)} - ${esc(s.title)}</td></tr>`;
+      for (const x of arr) valRows += `<tr><td class="c-no small muted mono">${esc(x.g.no || '')}</td><td class="small">${esc(U.leafFullLabel(x.leaf))}</td><td><b class="mono">${esc(x.v === true ? '☑' : x.v)}</b></td><td class="small muted">${esc(x.leaf.unit || '')}</td></tr>`;
+    }
+    const versions = (data.versions || []).map((v) => `<div class="tl-item"><span class="tl-dot"></span><div class="tl-body"><b>Versi ${v.version}</b> · <small>${esc(v.saved_by)} · ${esc(U.fmtDateTime(v.saved_at))}</small></div></div>`).join('');
+    const findings = (r.findings || []).length;
+    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title" style="font-size:22px">Detail Laporan ${esc(r.area)}</h1><div class="page-sub">${esc(U.fmtDate(r.report_date))} · ${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))} · ${U.statusBadge(r.status)}</div></div>
+        <div class="flex gap-8 wrap"><button class="btn btn-gold" id="btn-dl-pdf">${icon('pdf')} Download PDF ${esc(r.area)}</button><button class="btn btn-soft" id="btn-dl-all">${icon('download')} Gabungan 3 Area (9 hal.)</button>${(u.role === 'SUPERVISOR' || u.role === 'ADMIN') && r.status === 'SUBMITTED' ? '<button class="btn btn-ghost" id="btn-reopen">Reopen</button>' : ''}</div></div>
+      <div class="glass card"><div class="form-head" style="margin:0 0 12px 0">
+        <div><div class="fh-k">Area</div><div class="fh-v">${esc(r.area)} · ${esc(U.areaName[r.area].split(' · ')[1])}</div></div>
+        <div><div class="fh-k">Shift &amp; Tanggal</div><div class="fh-v">${esc(U.curShiftLabel(r.shift))} · ${esc(U.fmtPdfDate(r.report_date))}</div></div>
+        <div><div class="fh-k">FO Pengisi (PIC)</div><div class="fh-v">${esc(r.fo_name)}</div></div>
+        <div><div class="fh-k">ID Badge</div><div class="fh-v">${esc(r.fo_badge)} · ${r.fo_crew ? 'Grup ' + esc(r.fo_crew) : ''}</div></div></div>
+        <div class="flex gap-12 wrap small muted"><span>${icon('clock', 13)} Submit: ${esc(U.fmtDateTime(r.submitted_at))}</span><span>${icon('file', 13)} Draft terakhir: ${esc(U.fmtDateTime(r.updated_at))}</span><span>${icon('search', 13)} Finding: ${findings} parameter</span></div>
+        <div class="grid g-2 mt-12" style="grid-template-columns:1.6fr 1fr"><div><div class="card-title">Nilai Terisi</div>
+          <div class="table-wrap mt-8" style="max-height:420px"><table class="tbl"><thead><tr><th>No</th><th>Parameter</th><th>Nilai</th><th>Unit</th></tr></thead><tbody>${valRows || '<tr><td colspan="4"><div class="empty">Belum ada nilai.</div></td></tr>'}</tbody></table></div></div>
+          <div><div class="card-title">Riwayat Draft</div><div class="timeline mt-8">${versions || '<div class="empty">Belum ada versi.</div>'}</div>
+            ${r.note_bottom ? `<div class="card-title mt-12">Catatan Umum</div><div class="small mt-8" style="white-space:pre-wrap">${esc(r.note_bottom)}</div>` : ''}</div></div>
+      </div>`;
+  };
+  // ---------- findings (FO read view) ----------
+  const ff = { area: '', crew: '' };
+  App.views.findings = async (params) => {
+    const data = await Api.findings.list({ area: ff.area || undefined, crew: ff.crew || undefined });
+    const list = data.findings || [];
+    const rows = list.map((f) => `<tr>
+      <td><b class="mono small">${esc(f.ticket_id)}</b><div class="small muted">${esc(U.fmtDateTime(f.found_at))}</div></td>
+      <td><b class="small">${esc(f.description)}</b><div class="small muted mono">${esc(f.param_label)}</div></td>
+      <td>${areaChip(f.area)}<div class="small mt-8">${esc(f.reporter_name)} ${U.crewBadge(f.reporter_crew)}</div></td>
+      <td>${U.sevBadge(f.severity)}</td>
+      <td>${photoThumb((f.photos[f.photos.length - 1] || {}).photo_id, f.photos)}</td>
+      <td>${f.ticket_status ? U.statusBadge(f.ticket_status) : U.statusBadge('NEW')}<div class="mt-8" style="min-width:120px">${U.progressRow(f.ticket_progress || 0, U.progressClass(f.ticket_status))}</div></td>
+      <td><button class="btn btn-soft btn-sm" data-act="open-ticket" data-id="${esc(f.ticket_id)}">Detail</button></td></tr>`).join('');
+    return `<div><h1 class="page-title">Finding</h1><div class="page-sub">Semua temuan lintas grup A / B / C — status, progress, dan foto terakhir dari Maintenance (read-only untuk FO).</div></div>
+      <div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div class="flex gap-8">${chipBtn('Semua Area', !ff.area, `data-f="area" data-v=""`)}${chipBtn('FSF', ff.area === 'FSF', `data-f="area" data-v="FSF"`)}${chipBtn('FCF', ff.area === 'FCF', `data-f="area" data-v="FCF"`)}${chipBtn('GH', ff.area === 'GH', `data-f="area" data-v="GH"`)}</div>
+        <div class="flex gap-8">${chipBtn('Semua Grup', !ff.crew, `data-f="crew" data-v=""`)}${chipBtn('Grup A', ff.crew === 'A', `data-f="crew" data-v="A"`)}${chipBtn('Grup B', ff.crew === 'B', `data-f="crew" data-v="B"`)}${chipBtn('Grup C', ff.crew === 'C', `data-f="crew" data-v="C"`)}</div></div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Parameter</th><th>Area / Pelapor</th><th>Severitas</th><th>Foto</th><th>Status &amp; Progress</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty">Belum ada finding.</div></td></tr>'}</tbody></table></div></div>`;
+  };
+  App.afterRender.findings = () => { $$('[data-f]').forEach((b) => b.onclick = () => { ff[b.dataset.f] = b.dataset.v; App.render(); }); bindPhotoPreviews(); $$('[data-act="open-ticket"]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); App.go('#/ticket/' + b.dataset.id); }); };
+
+  // ---------- shutdown list (nav route without id) ----------
+  App.views.shutdown = async () => {
+    const sdata = await Api.shutdown.list({});
+    const items = sdata.items || [];
+    const cnt = { IN_PROGRESS: 0, DONE: 0, POSTPONED: 0, CANCELLED: 0 };
+    items.forEach((sh) => { cnt[sh.status] = (cnt[sh.status] || 0) + 1; });
+    const cards = items.map((sh) => `<div class="pcard" data-act="open-shutdown" data-id="${esc(sh.shutdown_id)}" style="cursor:pointer">
+        <div class="flex justify-between items-center"><span class="mono small muted">${esc(sh.shutdown_id)} · ${esc(sh.ticket_id)}</span>${U.statusBadge(sh.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : sh.status)}</div>
+        <b class="small" style="display:block;margin-top:6px;font-family:var(--font-head)">${esc(sh.title)}</b>
+        <div class="small muted">${areaChip(sh.area)} Target: ${esc(U.fmtDate(sh.target_date))} · ${esc(sh.shutdown_window || '—')}</div>
+        <div class="mt-8">${U.progressRow(sh.progress, U.progressClass(sh.status))}</div></div>`).join('');
+    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title">Antrean Shutdown</h1><div class="page-sub">Item maintenance dengan status dikerjakan saat shutdown — dapat dilihat lintas grup A / B / C.</div></div>
+        <button class="btn btn-soft" data-nav="maintenance">${icon('wrench')} Maintenance</button></div>
+      <div class="grid g-4 kpi-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+        ${kpiMini('In Progress', cnt.IN_PROGRESS, 'blue')}${kpiMini('Done', cnt.DONE, 'green')}${kpiMini('Postponed', cnt.POSTPONED, 'amber')}${kpiMini('Total', items.length, 'purple')}
+      </div>
+      <div class="glass card"><div class="card-title">Item Shutdown (${items.length})</div><div class="grid g-3 mt-12">${cards || '<div class="empty">Belum ada item shutdown.</div>'}</div></div>`;
+  };
+  App.afterRender.shutdown = function () {
+    const { sub } = App.parseHash();
+    if (sub) return;
+    $$('[data-act="open-shutdown"]').forEach((b) => b.onclick = () => App.go('#/shutdown/' + b.dataset.id));
+  };
+
+  // ---------- maintenance list ----------
+  const mf = { status: '', area: '', crew: '', sev: '', q: '' };
+  let maintTab = 'tiket';
+  App.views.maintenance = async () => App.views.maintenanceTab(maintTab);
+  App.views.maintenanceTab = async (tab) => {
+    const [tdata, sdata] = await Promise.all([Api.maintenance.list({}), Api.shutdown.list({})]);
+    let list = tdata.tickets || [];
+    if (mf.status) list = list.filter((t) => t.status === mf.status);
+    if (mf.area) list = list.filter((t) => t.area === mf.area);
+    if (mf.crew) list = list.filter((t) => t.reporter_crew === mf.crew);
+    if (mf.sev) list = list.filter((t) => t.severity === mf.sev);
+    if (mf.q) { const q = mf.q.toLowerCase(); list = list.filter((t) => [t.ticket_id, t.title, t.param_label, t.reporter_name, t.area, t.pic_maintenance].join(' ').toLowerCase().includes(q)); }
+    const all = tdata.tickets || []; const cnt = { OPEN: 0, IN_PROGRESS: 0, DONE: 0, POSTPONED: 0, CANCELLED: 0, SHUTDOWN: 0 }; all.forEach((t) => cnt[t.status] = (cnt[t.status] || 0) + 1);
+    const isMaint = ['MAINTENANCE', 'ADMIN'].includes(App.state.user.role);
+    const sItems = sdata.items || [];
+    const shTab = tab === 'shutdown';
+    const shCards = sItems.map((sh) => `<div class="pcard" data-act="open-shutdown" data-id="${esc(sh.shutdown_id)}" style="cursor:pointer">
+        <div class="flex justify-between items-center"><span class="mono small muted">${esc(sh.shutdown_id)} · ${esc(sh.ticket_id)}</span>${U.statusBadge(sh.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : sh.status)}</div>
+        <b class="small" style="display:block;margin-top:6px;font-family:var(--font-head)">${esc(sh.title)}</b>
+        <div class="small muted">${areaChip(sh.area)} Target: ${esc(U.fmtDate(sh.target_date))} · ${esc(sh.shutdown_window || '—')} · PIC: ${esc(sh.pic_maintenance || '—')}</div>
+        <div class="mt-8">${U.progressRow(sh.progress, U.progressClass(sh.status))}</div></div>`).join('');
+    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title">Maintenance &amp; Shutdown</h1><div class="page-sub">Tiket otomatis dari finding FO lintas grup A / B / C — sinkron 2 arah dengan antrean Shutdown.</div></div>
+        <div class="seg"><button class="${!shTab ? 'active' : ''}" data-tab="tiket">Semua Tiket (${all.length})</button><button class="${shTab ? 'active' : ''}" data-tab="shutdown">Antrean Shutdown (${sItems.length})</button></div></div>
+      <div class="grid g-4 kpi-grid" style="grid-template-columns:repeat(6,minmax(0,1fr))">
+        ${kpiMini('Open', cnt.OPEN, 'red')}${kpiMini('In Progress', cnt.IN_PROGRESS, 'blue')}${kpiMini('Done', cnt.DONE, 'green')}${kpiMini('Postponed', cnt.POSTPONED, 'amber')}${kpiMini('Cancelled', cnt.CANCELLED, '')}${kpiMini('Shutdown', cnt.SHUTDOWN, 'purple')}
+      </div>
+      ${shTab ? `<div class="glass card"><div class="card-title">Antrean Shutdown (${sItems.length} item)</div><div class="grid g-3 mt-12">${shCards || '<div class="empty">Belum ada item shutdown.</div>'}</div></div>` : `
+      <div class="glass card">
+        <div class="flex justify-between items-center wrap gap-8"><input class="input" style="max-width:320px;min-height:40px" id="m-q" placeholder="Cari ID tiket, tag alat, atau pelapor…" value="${esc(mf.q)}">
+          <div class="flex gap-8 wrap">${chipBtn('Semua Area', !mf.area, `data-m="area" data-v=""`)}${chipBtn('FSF', mf.area === 'FSF', `data-m="area" data-v="FSF"`)}${chipBtn('FCF', mf.area === 'FCF', `data-m="area" data-v="FCF"`)}${chipBtn('GH', mf.area === 'GH', `data-m="area" data-v="GH"`)}
+          ${chipBtn('Semua Grup', !mf.crew, `data-m="crew" data-v=""`)}${chipBtn('Grup A', mf.crew === 'A', `data-m="crew" data-v="A"`)}${chipBtn('Grup B', mf.crew === 'B', `data-m="crew" data-v="B"`)}${chipBtn('Grup C', mf.crew === 'C', `data-m="crew" data-v="C"`)}</div></div>
+        <div class="flex gap-8 wrap mt-8">${chipBtn('Semua Status', !mf.status, `data-m="status" data-v=""`)}${['OPEN', 'IN_PROGRESS', 'DONE', 'POSTPONED', 'CANCELLED', 'SHUTDOWN'].map((s) => chipBtn(s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase(), mf.status === s, `data-m="status" data-v="${s}"`)).join('')}</div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Parameter</th><th>Pelapor (Grup)</th><th>Foto Terakhir</th><th>Status</th><th>Progress</th><th>Aksi</th></tr></thead><tbody>${list.map((t) => ticketRow(t)).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada tiket sesuai filter.</div></td></tr>'}</tbody></table></div>
+      </div>`}
+      <style>@media(max-width:1023px){.kpi-grid[style*="repeat(6"]{grid-template-columns:repeat(3,minmax(0,1fr))!important}}</style>`;
+  };
+  function kpiMini(label, val, cls) { return `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${cls === 'red' ? 'var(--open)' : cls === 'green' ? 'var(--done)' : cls === 'blue' ? 'var(--progress)' : cls === 'purple' ? 'var(--shutdown)' : cls === 'amber' ? 'var(--postponed)' : 'inherit'}">${val}</div></div>`; }
+
+  App.afterRender.maintenance = () => {
+    $$('[data-tab]').forEach((b) => b.onclick = () => { maintTab = b.dataset.tab; App.render(); });
+    $$('[data-m]').forEach((b) => b.onclick = () => { mf[b.dataset.m] = b.dataset.v; App.render(); });
+    const q = $('#m-q'); if (q) q.oninput = U.debounce(() => { mf.q = q.value; App.render(); }, 400);
+    $$('[data-act="open-ticket"]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); App.go('#/ticket/' + (b.dataset.id || b.closest('[data-id]').dataset.id)); });
+    $$('[data-act="open-shutdown"]').forEach((b) => b.onclick = () => App.go('#/shutdown/' + b.dataset.id));
+    bindPhotoPreviews();
+  };
+
+  // ---------- ticket detail ----------
+  App.views.ticket = async (id) => {
+    let data; try { data = await Api.maintenance.get(id); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
+    const t = data.ticket; const f = data.finding; const isMaint = ['MAINTENANCE', 'ADMIN'].includes(App.state.user.role);
+    const updates = (t.updates || []).map((u) => `<div class="tl-item"><span class="tl-dot"></span><div class="tl-body"><div class="flex justify-between wrap"><b>${esc(u.old_status)} → ${esc(u.new_status)} ${u.progress !== undefined ? '· ' + u.progress + '%' : ''}</b><small>${esc(U.fmtDateTime(u.at))}</small></div><small>oleh ${esc(u.by_name)}${u.source ? ' · ' + esc(u.source) : ''}</small>${u.note ? `<div class="small mt-8">${esc(u.note)}</div>` : ''}${u.photo ? `<div class="mt-8">${photoThumb(u.photo, t.photos)}</div>` : ''}</div></div>`).join('');
+    const photos = (t.photos || []).map((ph, i) => `<div class="photo-tile ${ph.photo_id === t.latest_photo_id ? 'latest' : ''}" data-photo-preview="${esc(U.photoUrl(ph))}"><img src="${esc(U.photoUrl(ph))}" alt="foto"></div>`).join('');
+    const statusOpts = ['OPEN', 'IN_PROGRESS', 'DONE', 'POSTPONED', 'CANCELLED', 'SHUTDOWN'];
+    const form = isMaint ? `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('wrench', 15)} Update Tiket</div>
+        <div class="field"><label>Status</label><div class="seg" id="tk-status">${statusOpts.map((s) => `<button type="button" class="${t.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
+        <div class="field"><label>Progress: <b class="mono" id="tk-pct">${t.progress || 0}%</b></label><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" id="tk-range" class="w-full" style="width:100%;accent-color:var(--gold-deep)"></div>
+        <div class="grid g-2" style="gap:10px"><div class="field"><label>PIC Maintenance</label><input class="input" id="tk-pic" value="${esc(t.pic_maintenance || '')}"></div><div class="field"><label>Tindak lanjut / catatan</label><input class="input" id="tk-note" placeholder="Contoh: bearing diganti, uji getaran OK"></div></div>
+        <div id="tk-condition">${condFields(t)}</div>
+        <div class="field"><label>Upload Foto Update (mengganti foto terakhir; riwayat tetap)</label><div class="flex gap-8 flex-wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="tk-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="tk-file2" accept="image/*" hidden></label></div><div id="tk-newphoto" class="photo-grid mt-8"></div></div>
+        <button class="btn btn-gold btn-block mt-12" id="tk-save">${icon('check')} Simpan Update</button></div>` :
+      `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('shield', 15)} Akses Read-only</div><div class="small muted mt-8">Hanya tim Maintenance yang dapat memperbarui status, progress, dan foto. Status & progress tampil otomatis di sini untuk semua grup A / B / C.</div></div>`;
+    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title" style="font-size:22px">${esc(t.ticket_id)} <span class="small muted" style="font-family:var(--font-body)">${esc(t.finding_id)}</span></h1><div class="page-sub">${esc(t.title)}</div></div><button class="btn btn-ghost" data-nav="maintenance">${icon('chevron')} Kembali</button></div>
+      <div class="grid" style="grid-template-columns:1.5fr 1fr;gap:14px">
+        <div class="flex gap-12" style="flex-direction:column">
+          <div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div class="flex gap-8">${areaChip(t.area)}${U.statusBadge(t.status)}${U.sevBadge(t.severity)}</div><span class="small muted">Dibuat ${esc(U.fmtDateTime(t.created_at))}</span></div>
+            <div class="card-title mt-12">${esc(t.title)}</div><div class="small muted mono">${esc(t.param_label)}</div>
+            <div class="grid g-2 mt-12"><div><div class="small muted">Pelapor</div><b class="small">${esc(t.reporter_name)}</b> ${U.crewBadge(t.reporter_crew)}</div><div><div class="small muted">Slot inspeksi</div><b class="small">${esc(U.fmtDate(t.report_date))} · ${esc(U.curShiftLabel(t.shift))} ${esc(U.typeLabel(t.inspection_type))}</b></div></div>
+            ${t.action_plan ? `<div class="mt-12"><div class="small muted">Tindak lanjut</div><div class="small">${esc(t.action_plan)}</div></div>` : ''}
+            <div class="mt-12"><div class="flex justify-between small"><span class="muted">Progress</span><b class="mono">${t.progress || 0}%</b></div><div class="mt-8">${U.progress(t.progress || 0, U.progressClass(t.status))}</div></div>
+            ${t.status === 'POSTPONED' ? `<div class="row-note mt-12">Postponed: ${esc(t.postpone_reason || '—')} ${t.postpone_until ? '· target ' + esc(U.fmtDate(t.postpone_until)) : ''}</div>` : ''}
+            ${t.status === 'CANCELLED' ? `<div class="row-note mt-12">Cancelled: ${esc(t.cancel_reason || '—')}</div>` : ''}
+            ${t.status === 'SHUTDOWN' ? `<div class="mt-12"><button class="btn btn-soft btn-sm" data-act="open-shutdown-by-ticket" data-id="${esc(t.ticket_id)}">${icon('power', 14)} Lihat di Antrean Shutdown</button></div>` : ''}
+          </div>
+          <div class="glass card"><div class="card-title">Foto (${(t.photos || []).length}) ${t.latest_photo_id ? '<span class="badge b-gold small">Terakhir disorot</span>' : ''}</div><div class="photo-grid mt-12">${photos || '<div class="empty">Belum ada foto.</div>'}</div></div>
+          <div class="glass card"><div class="card-title">Timeline Update</div><div class="timeline mt-8">${updates || '<div class="empty">Belum ada update.</div>'}</div></div>
+        </div>
+        <div class="flex gap-12" style="flex-direction:column">${form}</div>
+      </div>
+      <style>@media(max-width:1023px){.grid[style*="1.5fr 1fr"]{grid-template-columns:1fr!important}}</style>`;
+  };
+  function condFields(t) {
+    return `<div class="field"><label>Jika Postponed — alasan</label><input class="input" id="tk-postponed-reason" value="${esc(t.postpone_reason || '')}"></div>
+      <div class="field"><label>Jika Postponed — target tanggal</label><input class="input" type="date" id="tk-postponed-until" value="${esc(t.postpone_until || '')}"></div>
+      <div class="field"><label>Jika Cancelled — alasan</label><input class="input" id="tk-cancel-reason" value="${esc(t.cancel_reason || '')}"></div>
+      <div class="field"><label>Jika Dikerjakan saat Shutdown — target tanggal shutdown</label><input class="input" type="date" id="tk-shutdown-date" value="${esc(U.addDays(U.todayStr(), 7))}"></div>`;
+  }
+  App.afterRender.ticket = () => {
+    bindPhotoPreviews();
+    const status = { v: null };
+    $$('#tk-status button').forEach((b) => b.onclick = () => { $$('#tk-status button').forEach((x) => x.classList.remove('active')); b.classList.add('active'); status.v = b.dataset.v; const r = $('#tk-range'); if (b.dataset.v === 'DONE') { r.value = 100; $('#tk-pct').textContent = '100%'; } if (b.dataset.v === 'OPEN') { r.value = 0; $('#tk-pct').textContent = '0%'; } });
+    const range = $('#tk-range'); if (range) range.oninput = () => { $('#tk-pct').textContent = range.value + '%'; };
+    const newPhoto = { value: null };
+    const onFile = async (e) => { const file = e.target.files[0]; if (!file) return; try { const url = await U.compressImage(file, 1400, 0.8); newPhoto.value = { url, caption: file.name }; $('#tk-newphoto').innerHTML = `<div class="photo-tile latest"><img src="${url}" alt="foto baru"></div>`; } catch (ex) { U.toast(ex.message, 'err'); } };
+    const f1 = $('#tk-file'), f2 = $('#tk-file2'); if (f1) f1.onchange = onFile; if (f2) f2.onchange = onFile;
+    const save = $('#tk-save'); if (save) save.onclick = async () => {
+      const data = await Api.maintenance.get($('#tk-range').closest('[data-ticket-id]')?.dataset.ticketId || App.parseHash().sub);
+      const t = data.ticket; const sel = $$('#tk-status button').find((b) => b.classList.contains('active'));
+      const p = { ticket_id: t.ticket_id, status: status.v || sel.dataset.v, progress: Number($('#tk-range').value), pic_maintenance: $('#tk-pic').value, note: $('#tk-note').value, action_plan: $('#tk-note').value, postpone_reason: $('#tk-postponed-reason').value, postpone_until: $('#tk-postponed-until').value, cancel_reason: $('#tk-cancel-reason').value };
+      if (p.status === 'SHUTDOWN') { p.target_date = $('#tk-shutdown-date').value; p.shutdown_window = ''; }
+      if (newPhoto.value) p.photo = newPhoto.value;
+      try { await Api.maintenance.update(p); U.toast('Tiket diupdate', 'ok'); App.state.summary = await Api.dashboard.summary().catch(() => null); App.render(); } catch (e) { U.toast(e.message, 'err'); }
+    };
+    const shLink = $('[data-act="open-shutdown-by-ticket"]'); if (shLink) shLink.onclick = async () => { const s = await Api.shutdown.list({}); const it = (s.items || []).find((x) => x.ticket_id === shLink.dataset.id); if (it) App.go('#/shutdown/' + it.shutdown_id); else U.toast('Item shutdown belum ada', 'err'); };
+  };
+
+  // ---------- shutdown detail ----------
+  App.views.shutdownItem = async (id) => {
+    let data; try { data = await Api.shutdown.list({}); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
+    const sh = (data.items || []).find((x) => x.shutdown_id === id); if (!sh) return '<div class="glass card">Item shutdown tidak ditemukan.</div>';
+    const isMaint = ['MAINTENANCE', 'ADMIN'].includes(App.state.user.role);
+    const stOpts = ['IN_PROGRESS', 'DONE', 'POSTPONED', 'CANCELLED'];
+    const updates = (sh.updates || []).map((u) => `<div class="tl-item"><span class="tl-dot"></span><div class="tl-body"><div class="flex justify-between wrap"><b>${esc(u.old_status)} → ${esc(u.new_status)} · ${u.progress}%</b><small>${esc(U.fmtDateTime(u.at))}</small></div><small>oleh ${esc(u.by_name)} · ${esc(u.source || '')}</small>${u.note ? `<div class="small mt-8">${esc(u.note)}</div>` : ''}</div></div>`).join('');
+    const photos = (sh.photos || []).map((ph) => `<div class="photo-tile ${ph.photo_id === sh.latest_photo_id ? 'latest' : ''}" data-photo-preview="${esc(U.photoUrl(ph))}"><img src="${esc(U.photoUrl(ph))}" alt="foto"></div>`).join('');
+    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title" style="font-size:22px">${esc(sh.shutdown_id)} <span class="small muted" style="font-family:var(--font-body)">${esc(sh.ticket_id)}</span></h1><div class="page-sub">${esc(sh.title)}</div></div><button class="btn btn-ghost" data-nav="maintenance">${icon('chevron')} Kembali</button></div>
+      <div class="grid" style="grid-template-columns:1.5fr 1fr;gap:14px">
+        <div class="flex gap-12" style="flex-direction:column">
+          <div class="glass card"><div class="flex gap-8 wrap">${areaChip(sh.area)}${U.statusBadge(sh.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : sh.status)}<span class="badge b-shutdown badge-dot">Shutdown Queue</span></div>
+            <div class="card-title mt-12">${esc(sh.title)}</div><div class="small muted mono">${esc(sh.param_label)}</div>
+            <div class="grid g-2 mt-12"><div><div class="small muted">Target tanggal shutdown</div><b class="small">${esc(U.fmtDate(sh.target_date))}</b></div><div><div class="small muted">Shutdown window</div><b class="small">${esc(sh.shutdown_window || '—')}</b></div><div><div class="small muted">PIC Maintenance</div><b class="small">${esc(sh.pic_maintenance || '—')}</b></div><div><div class="small muted">Update terakhir</div><b class="small">${esc(U.fmtDateTime(sh.updated_at))}</b></div></div>
+            <div class="mt-12">${U.progressRow(sh.progress, U.progressClass(sh.status))}</div></div>
+          <div class="glass card"><div class="card-title">Foto (${(sh.photos || []).length})</div><div class="photo-grid mt-12">${photos || '<div class="empty">Belum ada foto.</div>'}</div></div>
+          <div class="glass card"><div class="card-title">Timeline Update</div><div class="timeline mt-8">${updates || '<div class="empty">Belum ada update.</div>'}</div></div>
+        </div>
+        <div>${isMaint ? `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('power', 15)} Update Item Shutdown</div>
+            <div class="field"><label>Status</label><div class="seg" id="sh-status">${stOpts.map((s) => `<button type="button" class="${sh.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
+            <div class="field"><label>Progress: <b class="mono" id="sh-pct">${sh.progress}%</b></label><input type="range" min="0" max="100" step="5" value="${sh.progress}" id="sh-range" style="width:100%;accent-color:var(--gold-deep)"></div>
+            <div class="grid g-2" style="gap:10px"><div class="field"><label>Target tanggal</label><input class="input" type="date" id="sh-date" value="${esc(sh.target_date)}"></div><div class="field"><label>Shutdown window</label><input class="input" id="sh-win" value="${esc(sh.shutdown_window || '')}" placeholder="Shutdown #12"></div></div>
+            <div class="field"><label>Catatan update</label><input class="input" id="sh-note" placeholder="Progres pekerjaan saat shutdown…"></div>
+            <div class="field"><label>Upload Foto Update (mengganti foto terakhir; riwayat tetap)</label><div class="flex gap-8"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="sh-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="sh-file2" accept="image/*" hidden></label></div><div id="sh-newphoto" class="photo-grid mt-8"></div></div>
+            <button class="btn btn-gold btn-block mt-12" id="sh-save">${icon('check')} Simpan Update</button></div>` :
+          `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('shield', 15)} Akses Read-only</div><div class="small muted mt-8">Status, progress, dan foto terakhir item shutdown dapat dilihat oleh semua grup A / B / C. Perubahan hanya oleh tim Maintenance.</div></div>`}</div>
+      </div>
+      <style>@media(max-width:1023px){.grid[style*="1.5fr 1fr"]{grid-template-columns:1fr!important}}</style>`;
+  };
+  App.afterRender.shutdownItem = () => {
+    bindPhotoPreviews();
+    const st = { v: null }; const id = App.parseHash().sub;
+    $$('#sh-status button').forEach((b) => b.onclick = () => { $$('#sh-status button').forEach((x) => x.classList.remove('active')); b.classList.add('active'); st.v = b.dataset.v; const r = $('#sh-range'); if (b.dataset.v === 'DONE') { r.value = 100; $('#sh-pct').textContent = '100%'; } });
+    const range = $('#sh-range'); if (range) range.oninput = () => { $('#sh-pct').textContent = range.value + '%'; };
+    const np = { value: null };
+    const onFile = async (e) => { const file = e.target.files[0]; if (!file) return; try { const url = await U.compressImage(file, 1400, 0.8); np.value = { url, caption: file.name }; $('#sh-newphoto').innerHTML = `<div class="photo-tile latest"><img src="${url}" alt="foto baru"></div>`; } catch (ex) { U.toast(ex.message, 'err'); } };
+    const f1 = $('#sh-file'), f2 = $('#sh-file2'); if (f1) f1.onchange = onFile; if (f2) f2.onchange = onFile;
+    const save = $('#sh-save'); if (save) save.onclick = async () => {
+      const sel = $$('#sh-status button').find((b) => b.classList.contains('active'));
+      const p = { shutdown_id: id, status: st.v || sel.dataset.v, progress: Number($('#sh-range').value), target_date: $('#sh-date').value, shutdown_window: $('#sh-win').value, note: $('#sh-note').value };
+      if (np.value) p.photo = np.value;
+      try { await Api.shutdown.update(p); U.toast('Item shutdown diupdate', 'ok'); App.state.summary = await Api.dashboard.summary().catch(() => null); App.render(); } catch (e) { U.toast(e.message, 'err'); }
+    };
+  };
+
+  // ---------- PDF page ----------
+  const pf = { mode: 'single', area: 'FSF', date: U.todayStr(), shift: U.currentShift(), previewUrl: null };
+  App.views.pdf = async () => {
+    const list = (await Api.reports.list({})).reports || [];
+    const slots = await Api.reports.slotInfo({ area: pf.area, date: pf.date, shift: pf.shift }).catch(() => null);
+    const awal = slots && slots.awalSubmitted, akhir = slots && slots.akhirSubmitted;
+    const slotsCache = {};
+    for (const a of ['FSF', 'FCF', 'GH']) {
+      // eslint-disable-next-line no-await-in-loop
+      const s = await Api.reports.slotInfo({ area: a, date: pf.date, shift: pf.shift }).catch(() => null);
+      slotsCache[a] = { awal: s && s.awalSubmitted, akhir: s && s.akhirSubmitted };
+    }
+    const areaPick = ['FSF', 'FCF', 'GH'].map((a) => { const s = slotsCache[a]; const cnt = [s.awal, s.akhir].filter(Boolean).length; return `<div class="area-card ${pf.area === a ? 'active' : ''}" data-act="pdf-area" data-a="${a}" style="padding:12px"><span class="area-ico">${a}</span><div class="grow"><b class="small">${esc(U.areaName[a])}</b><div class="small muted">${a === 'FCF' ? 'Letter' : 'A4'} · Start ${s.awal ? 'Submitted' : 'Kosong'} &amp; End ${s.akhir ? 'Submitted' : 'Kosong'}</div></div><span class="badge ${cnt === 2 ? 'b-done' : cnt === 1 ? 'b-progress' : 'b-cancelled'}">${cnt === 2 ? 'Siap' : cnt === 1 ? 'Parsial' : 'Kosong'}</span></div>`; }).join('');
+    const prev = $(`<div>`); // placeholder (not used)
+    const summaryFor = (a) => { const s = slotsCache[a]; return `<div class="small"><div>Start: <b>${s.awal ? `Awal Shift · Submitted (${esc(s.awal.fo_name)})` : 'Kosong'}</b></div><div>End: <b>${s.akhir ? `Akhir Shift · Submitted (${esc(s.akhir.fo_name)})` : 'Kosong'}</b></div></div>`; };
+    const combinedReady = ['FSF', 'FCF', 'GH'].some((a) => slotsCache[a].awal || slotsCache[a].akhir);
+    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title">Generate &amp; Download PDF</h1><div class="page-sub">Gabungkan laporan Awal Shift dan Akhir Shift menjadi PDF Double Flash Operation Report per area atau gabungan 3 area. <span class="badge b-gold">100% Template Resmi</span></div></div>
+      <span class="badge b-soft">${icon('clock', 13)} ${esc(U.curShiftLabel(pf.shift))} Shift · ${esc(U.fmtDate(pf.date))}</span></div>
+      <div class="grid" style="grid-template-columns:.9fr 1.4fr;gap:14px">
+        <div class="flex gap-12" style="flex-direction:column">
+          <div class="glass card"><div class="card-title">Format Output PDF</div><div class="mt-12"><div class="seg" style="width:100%"><button class="${pf.mode === 'single' ? 'active' : ''}" data-pf="mode" data-v="single" style="flex:1">Per Area (3 Hal.)</button><button class="${pf.mode === 'combined' ? 'active' : ''}" data-pf="mode" data-v="combined" style="flex:1">Gabungan (9 Hal.)</button></div></div>
+            ${pf.mode === 'single' ? `<div class="card-title mt-16">Pilih Area Smelter</div><div class="mt-8" style="display:flex;flex-direction:column;gap:8px">${areaPick}</div>` : `<div class="card-title mt-16">Area Digabung</div><div class="small muted mt-8">Urutan halaman: FSF (3) → FCF (3) → Gas Handling (3). Area tanpa laporan tetap dirender sebagai form kosong.</div>`}
+          </div>
+          <div class="glass card"><div class="grid g-2" style="gap:10px"><div><div class="card-title">Tanggal</div><input class="input mt-8" type="date" id="pf-date" value="${esc(pf.date)}"></div><div><div class="card-title">Shift</div><div class="seg mt-8" style="width:100%"><button class="${pf.shift === 'DAY' ? 'active' : ''}" data-pf="shift" data-v="DAY" style="flex:1">Day</button><button class="${pf.shift === 'NIGHT' ? 'active' : ''}" data-pf="shift" data-v="NIGHT" style="flex:1">Night</button></div></div></div>
+            <div class="glass card mt-12" style="padding:12px;background:var(--surface-2);box-shadow:none"><div class="card-title small">Sumber Penggabungan Kolom PDF</div><div class="mt-8">${summaryFor(pf.mode === 'single' ? pf.area : 'FSF')}${pf.mode === 'combined' ? `<div class="mt-8">${summaryFor('FCF')}</div><div class="mt-8">${summaryFor('GH')}</div>` : ''}</div></div>
+            <button class="btn btn-gold btn-block mt-12" id="pf-gen" ${(!combinedReady) ? 'disabled' : ''}>${icon('download')} Generate &amp; Unduh PDF</button>
+            <button class="btn btn-soft btn-block mt-8" id="pf-view" ${(!combinedReady) ? 'disabled' : ''}>${icon('pdf')} Pratinjau PDF</button>
+          </div>
+        </div>
+        <div class="glass card" style="padding:0;overflow:hidden;background:var(--inverse)">
+          <div class="flex items-center justify-between" style="padding:12px 16px;color:#EAF1FF"><div class="flex items-center gap-8"><span style="color:var(--gold)">${icon('pdf', 16)}</span><b class="small mono">${esc(previewName())}</b></div><span class="small" style="color:#B9C7DB">${pf.mode === 'combined' ? '9 Halaman' : '3 Halaman'}</span></div>
+          <div id="pdf-preview" style="background:#EAF1FF;min-height:420px;display:flex;align-items:center;justify-content:center;color:#475569;padding:14px">${pf.previewUrl ? `<iframe src="${esc(pf.previewUrl)}" title="Preview PDF" style="width:100%;height:640px;border:none;border-radius:10px;background:#fff"></iframe>` : `<div class="empty">Tekan <b>Pratinjau PDF</b> untuk melihat hasil overlay pada template resmi — semua nilai Start/End terisi otomatis.</div>`}</div>
+        </div>
+      </div>
+      <style>@media(max-width:1023px){.grid[style*=".9fr 1.4fr"]{grid-template-columns:1fr!important}}</style>`;
+  };
+  function previewName() {
+    const a = pf.mode === 'combined' ? 'All' : pf.area;
+    return `DoubleFlash_${pf.mode === 'combined' ? 'Combined' : 'Report'}_${a}_${pf.shift === 'DAY' ? 'Day' : 'Night'}_${pf.date}.pdf`;
+  }
+  async function buildSpecs() {
+    const areas = pf.mode === 'combined' ? ['FSF', 'FCF', 'GH'] : [pf.area];
+    const specs = [];
+    for (const a of areas) {
+      const s = await Api.reports.slotInfo({ area: a, date: pf.date, shift: pf.shift });
+      if (!s.awalSubmitted && !s.akhirSubmitted) { if (pf.mode === 'single') throw new Error('Belum ada laporan submitted untuk area ' + a + ' pada slot ini'); specs.push({ area: a, awal: null, akhir: null }); continue; }
+      specs.push({ area: a, awal: s.awalSubmitted, akhir: s.akhirSubmitted });
+    }
+    return specs;
+  }
+  App.afterRender.pdf = () => {
+    $$('[data-pf]').forEach((b) => b.onclick = () => { pf[b.dataset.pf] = b.dataset.v; pf.previewUrl = null; App.render(); });
+    $$('[data-act="pdf-area"]').forEach((b) => b.onclick = () => { pf.area = b.dataset.a; pf.previewUrl = null; App.render(); });
+    const d = $('#pf-date'); if (d) d.onchange = () => { pf.date = d.value || U.todayStr(); pf.previewUrl = null; App.render(); };
+    const gen = $('#pf-gen'); if (gen) gen.onclick = async () => {
+      try { gen.disabled = true; gen.textContent = 'Menyusun PDF…'; const specs = await buildSpecs(); await PdfExporter.download(specs); U.toast('PDF berhasil diunduh', 'ok'); }
+      catch (e) { U.toast(e.message, 'err'); } finally { gen.disabled = false; gen.innerHTML = U.icon('download') + ' Generate &amp; Unduh PDF'; }
+    };
+    const view = $('#pf-view'); if (view) view.onclick = async () => {
+      try { view.disabled = true; const specs = await buildSpecs(); const url = await PdfExporter.preview(specs); pf.previewUrl = url; App.render(); }
+      catch (e) { U.toast(e.message, 'err'); view.disabled = false; }
+    };
+  };
+
+  // ---------- settings (profile, change password, admin users) ----------
+  let settingsTab = 'profile';
+  App.views.settings = async (params) => {
+    const u = App.state.user; const admin = u.role === 'ADMIN';
+    if (params && params.pw) settingsTab = 'profile';
+    const tabs = [`<button class="${settingsTab === 'profile' ? 'active' : ''}" data-st="profile">Profil &amp; Password</button>`];
+    if (admin) tabs.push(`<button class="${settingsTab === 'users' ? 'active' : ''}" data-st="users">Kelola FO &amp; Crew</button>`, `<button class="${settingsTab === 'templates' ? 'active' : ''}" data-st="templates">Template Form</button>`);
+    let body = '';
+    if (settingsTab === 'profile') {
+      body = `<div class="glass card" style="max-width:560px"><div class="card-title">Profil Pengguna</div><div class="grid g-2 mt-12"><div><div class="small muted">Nama</div><b>${esc(u.name)}</b></div><div><div class="small muted">ID Badge / Username</div><b class="mono">${esc(u.id_badge)}</b></div><div><div class="small muted">Grup / Crew</div><b>${esc(u.crew || '—')}</b></div><div><div class="small muted">Peran</div><b>${esc(U.roleLabel[u.role] || u.role)}</b></div><div><div class="small muted">Area PIC</div><b>${esc((u.area_pic || []).join(', ') || '—')}</b></div></div>
+        ${u.must_change_password ? '<div class="demo-hint">Wajib ganti password saat login pertama.</div>' : ''}
+        <div class="divider"></div><div class="card-title">Ganti Password</div>
+        <div class="field"><label>Password lama</label><input class="input" type="password" id="pw-old"></div>
+        <div class="field"><label>Password baru</label><input class="input" type="password" id="pw-new"></div>
+        <div class="field"><label>Ulangi password baru</label><input class="input" type="password" id="pw-new2"></div>
+        <button class="btn btn-gold mt-16" id="pw-save">${icon('check')} Simpan Password</button></div>`;
+    } else if (settingsTab === 'users') {
+      const data = await Api.users.list(); const users = data.users || [];
+      body = `<div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div><div class="card-title">Data FO, Supervisor, Maintenance, Admin</div><div class="small muted">Setiap FO punya akun masing-masing (username = ID badge). Crew / Grup dipakai sebagai penanda lintas grup A / B / C.</div></div><button class="btn btn-gold btn-sm" id="u-add">${icon('plus')} Tambah Akun</button></div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>Nama</th><th>ID Badge / Username</th><th>Grup</th><th>Peran</th><th>Area PIC</th><th>Aktif</th><th>Aksi</th></tr></thead><tbody>${users.map((x) => `<tr><td><b class="small">${esc(x.name)}</b></td><td class="mono small">${esc(x.id_badge)}</td><td>${U.crewBadge(x.crew)}</td><td><span class="badge b-neutral">${esc(U.roleLabel[x.role] || x.role)}</span></td><td class="small">${esc((x.area_pic || []).join(', ') || '—')}</td><td>${x.active === false ? '<span class="badge b-cancelled">Nonaktif</span>' : '<span class="badge b-done">Aktif</span>'}</td><td><button class="btn btn-soft btn-sm" data-act="u-edit" data-id="${esc(x.user_id)}">Ubah</button> <button class="btn btn-ghost btn-sm" data-act="u-reset" data-id="${esc(x.user_id)}">Reset PW</button></td></tr>`).join('')}</tbody></table></div></div>`;
+    } else {
+      const tpls = Object.keys(window.FO_TEMPLATES).map((a) => { const t = window.FO_TEMPLATES[a]; const n = t.groups.reduce((s, g) => s + U.leavesOfGroup(g).length, 0); return `<div class="glass card" style="box-shadow:none;background:var(--surface-2)"><b>${esc(U.areaName[a])}</b><div class="small muted mt-8">${t.sections.length} section · ${t.groups.length} grup alat · ${n} parameter · ${t.pages.length} halaman ${t.pages[0].w > 600 ? 'Letter' : 'A4'}</div><div class="small muted">Sumber: ${esc(t.pdf)}</div></div>`; }).join('');
+      body = `<div class="glass card"><div class="card-title">Template Form (read-only)</div><div class="small muted">Template dibangkitkan otomatis dari PDF resmi — perubahan struktur dilakukan oleh admin melalui tools/build_templates.py.</div><div class="grid g-3 mt-12">${tpls}</div>
+        <div class="divider"></div><div class="card-title">Pengaturan Shift</div><div class="small muted mt-8">Day: 07:00–19:00 · Night: 19:00–07:00 (WITA)</div></div>`;
+    }
+    return `<div><h1 class="page-title">Pengaturan</h1><div class="page-sub">Profil pengguna, ganti password, dan master data FO / crew / template.</div></div>
+      <div class="seg" style="align-self:flex-start">${tabs.join('')}</div>${body}`;
+  };
+  App.afterRender.settings = () => {
+    $$('[data-st]').forEach((b) => b.onclick = () => { settingsTab = b.dataset.st; App.render(); });
+    const pw = $('#pw-save'); if (pw) pw.onclick = async () => {
+      const o = $('#pw-old').value, n = $('#pw-new').value, n2 = $('#pw-new2').value;
+      if (n !== n2) { U.toast('Password baru tidak sama', 'err'); return; }
+      try { const r = await Api.auth.changePassword({ old_password: o, new_password: n }); App.state.user = r.user; U.toast('Password diubah', 'ok'); App.render(); } catch (e) { U.toast(e.message, 'err'); }
+    };
+    const add = $('#u-add'); if (add) add.onclick = () => openUserForm(null);
+    $$('[data-act="u-edit"]').forEach((b) => b.onclick = async () => { const d = await Api.users.list(); openUserForm(d.users.find((x) => x.user_id === b.dataset.id)); });
+    $$('[data-act="u-reset"]').forEach((b) => b.onclick = async () => { if (!confirm('Reset password ke "trial" dan wajib ganti saat login?')) return; try { await Api.users.resetPassword({ user_id: b.dataset.id, new_password: 'trial' }); U.toast('Password direset ke trial', 'ok'); } catch (e) { U.toast(e.message, 'err'); } });
+  };
+  function openUserForm(u) {
+    const isNew = !u; u = u || { name: '', id_badge: '', crew: 'A', role: 'FO', area_pic: [], active: true };
+    const root = Registry.overlayModal(`
+      <div class="flex justify-between items-center"><div class="card-title">${isNew ? 'Tambah Akun' : 'Ubah Akun'}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
+      <div class="field"><label>Nama lengkap</label><input class="input" id="uf-name" value="${esc(u.name)}"></div>
+      <div class="field"><label>ID Badge (username)</label><input class="input mono" id="uf-badge" value="${esc(u.id_badge)}" ${isNew ? '' : 'disabled'}></div>
+      <div class="field"><label>Grup / Crew</label><div class="seg" id="uf-crew">${['A', 'B', 'C'].map((c) => `<button type="button" class="${u.crew === c ? 'active' : ''}" data-v="${c}">Grup ${c}</button>`).join('')}</div></div>
+      <div class="field"><label>Peran</label><select class="input" id="uf-role">${Object.entries(U.roleLabel).map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label>Area PIC (Field Operator)</label><div class="flex gap-8">${['FSF', 'FCF', 'GH'].map((a) => `<label class="chip ${(u.area_pic || []).includes(a) ? 'active' : ''}" style="cursor:pointer"><input type="checkbox" class="uf-area" value="${a}" ${(u.area_pic || []).includes(a) ? 'checked' : ''} style="accent-color:var(--gold-deep)"> ${a}</label>`).join('')}</div></div>
+      <div class="field"><label><input type="checkbox" id="uf-active" ${u.active === false ? '' : 'checked'} style="accent-color:var(--gold-deep)"> Akun aktif</label></div>
+      ${isNew ? '<div class="demo-hint">Password awal: <b class="mono">trial</b> — pengguna wajib menggantinya saat login pertama.</div>' : ''}
+      <button class="btn btn-gold btn-block mt-16" id="uf-save">${icon('check')} Simpan</button>`);
+    const st = { crew: u.crew || 'A' };
+    $$('#uf-crew button', root).forEach((b) => b.onclick = () => { $$('#uf-crew button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); st.crew = b.dataset.v; });
+    $('#uf-save', root).onclick = async () => {
+      const p = { name: $('#uf-name', root).value.trim(), crew: st.crew, role: $('#uf-role', root).value, area_pic: $$('.uf-area:checked', root).map((i) => i.value), active: $('#uf-active', root).checked };
+      try {
+        if (isNew) { p.id_badge = $('#uf-badge', root).value.trim(); p.username = p.id_badge; if (!p.name || !p.id_badge) throw new Error('Nama dan ID badge wajib diisi'); await Api.users.create(p); }
+        else { p.user_id = u.user_id; await Api.users.update(p); }
+        root.innerHTML = ''; U.toast('Akun disimpan', 'ok'); App.render();
+      } catch (e) { U.toast(e.message, 'err'); }
+    };
+  }
+
+  App.afterRender.reports = function () {
+    const { sub } = App.parseHash();
+    if (sub) {
+      const dl = $('#btn-dl-pdf'), dla = $('#btn-dl-all'), ro = $('#btn-reopen');
+      if (dl) dl.onclick = async () => { const { report } = await Api.reports.get(sub); await PdfExporter.download([specFromReport(report)]); U.toast('PDF diunduh', 'ok'); };
+      if (dla) dla.onclick = async () => { const { report } = await Api.reports.get(sub); const specs = []; for (const a of ['FSF', 'FCF', 'GH']) { const s = await Api.reports.slotInfo({ area: a, date: report.report_date, shift: report.shift }); specs.push({ area: a, awal: s.awalSubmitted, akhir: s.akhirSubmitted }); } await PdfExporter.download(specs); U.toast('PDF gabungan diunduh', 'ok'); };
+      if (ro) ro.onclick = async () => { const reason = prompt('Alasan reopen:'); if (reason === null) return; try { await Api.reports.reopen({ report_id: sub, reason }); U.toast('Laporan dibuka kembali'); App.render(); } catch (e) { U.toast(e.message, 'err'); } };
+      return;
+    }
+    bindReportsList();
+  };
+})();

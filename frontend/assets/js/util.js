@@ -1,0 +1,180 @@
+/* AMMAN FO Inspection — helpers */
+(function () {
+  'use strict';
+  const U = {};
+
+  // ---------- DOM ----------
+  U.$ = (sel, root) => (root || document).querySelector(sel);
+  U.$$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
+  U.h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstElementChild; };
+  U.esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  U.attr = (s) => U.esc(s).replace(/\n/g, ' ');
+
+  // ---------- dates ----------
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+  const MON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  U.pad = (n) => String(n).padStart(2, '0');
+  U.todayStr = (d) => { d = d || new Date(); return `${d.getFullYear()}-${U.pad(d.getMonth() + 1)}-${U.pad(d.getDate())}`; };
+  U.parseDate = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
+  U.fmtDate = (s) => { if (!s) return '—'; const d = U.parseDate(s); return `${U.pad(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
+  U.fmtDateShort = (s) => { if (!s) return '—'; const d = U.parseDate(s); return `${d.getDate()} ${MON[d.getMonth()]}`; };
+  U.fmtPdfDate = (s) => { if (!s) return ''; const d = U.parseDate(s); return `${U.pad(d.getDate())}-${MON_EN[d.getMonth()]}-${String(d.getFullYear()).slice(-2)}`; };
+  U.addDays = (s, n) => { const d = U.parseDate(s); d.setDate(d.getDate() + n); return U.todayStr(d); };
+  U.fmtDateTime = (iso) => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return String(iso); return `${U.pad(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()} · ${U.pad(d.getHours())}:${U.pad(d.getMinutes())}`; };
+  U.fmtTime = (iso) => { const d = new Date(iso); return `${U.pad(d.getHours())}:${U.pad(d.getMinutes())}`; };
+  U.nowIso = () => new Date().toISOString();
+
+  // ---------- shift ----------
+  U.SHIFT = { DAY: { label: 'Day', hours: '07:00–19:00' }, NIGHT: { label: 'Night', hours: '19:00–07:00' } };
+  U.currentShift = (d) => { d = d || new Date(); const h = d.getHours(); return (h >= 7 && h < 19) ? 'DAY' : 'NIGHT'; };
+  U.prevShift = (shift) => flowPrev(shift);
+  function flowPrev(shift) { return shift === 'DAY' ? 'NIGHT' : 'DAY'; }
+  // shift before the given (date, shift): DAY looks at NIGHT of previous date; NIGHT looks at DAY of same date
+  U.prevShiftRef = (date, shift) => shift === 'DAY'
+    ? { date: U.addDays(date, -1), shift: 'NIGHT', label: 'Night Akhir' }
+    : { date: date, shift: 'DAY', label: 'Day Akhir' };
+  U.curShiftLabel = (shift) => shift === 'DAY' ? 'Day' : 'Night';
+  U.typeLabel = (t) => t === 'AWAL' ? 'Awal Shift' : 'Akhir Shift';
+  U.colLetter = (t) => t === 'AWAL' ? 'start' : 'end';
+
+  // ---------- icons ----------
+  const ICONS = {
+    home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/><path d="M9 20v-6h6v6"/>',
+    list: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/>',
+    file: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+    alert: '<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/>',
+    wrench: '<path d="M14.5 6.5a4 4 0 015.2 5.2L11 20l-3-3 8.3-8.3a4 4 0 01-1.8-2.2z"/><path d="M4 20l3-3"/>',
+    power: '<path d="M12 3v9"/><path d="M7 6.3a8 8 0 1010 0"/>',
+    download: '<path d="M12 4v11"/><path d="M7 11l5 5 5-5"/><path d="M5 20h14"/>',
+    settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    check: '<path d="M5 12l4.5 4.5L19 7"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    camera: '<path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.4"/>',
+    trash: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>',
+    chevron: '<path d="M9 6l6 6-6 6"/>',
+    down: '<path d="M6 9l6 6 6-6"/>',
+    up: '<path d="M6 15l6-6 6 6"/>',
+    x: '<path d="M6 6l12 12M18 6L6 18"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    logout: '<path d="M10 4H5v16h5"/><path d="M14 8l4 4-4 4M18 12H9"/>',
+    filter: '<path d="M3 5h18l-7 8v6l-4 2v-8z"/>',
+    history: '<path d="M4 12a8 8 0 101.5-4.7"/><path d="M4 4v4h4"/><path d="M12 8v4l3 2"/>',
+    pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 17h6"/>',
+    user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/>',
+    clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 11h6M9 15h4"/>',
+    shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+  };
+  U.icon = (n, size) => `<svg width="${size || 18}" height="${size || 18}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
+
+  // ---------- toast ----------
+  U.toast = (msg, kind) => {
+    let wrap = U.$('.toast-wrap'); if (!wrap) { wrap = U.h('<div class="toast-wrap"></div>'); document.body.appendChild(wrap); }
+    const t = U.h(`<div class="toast ${kind || ''}">${U.esc(msg)}</div>`); wrap.appendChild(t);
+    setTimeout(() => { t.style.opacity = '0'; t.style.transition = 'opacity .3s'; setTimeout(() => t.remove(), 320); }, 2600);
+  };
+
+  // ---------- badges ----------
+  U.statusBadge = (st) => {
+    const map = { DRAFT: ['b-draft', 'Draft'], SUBMITTED: ['b-submitted', 'Submitted'], REOPENED: ['b-progress', 'Reopened'],
+      OPEN: ['b-open', 'Open'], IN_PROGRESS: ['b-progress', 'In Progress'], DONE: ['b-done', 'Done'], POSTPONED: ['b-postponed', 'Postponed'],
+      CANCELLED: ['b-cancelled', 'Cancelled'], SHUTDOWN: ['b-shutdown', 'Shutdown'], NEW: ['b-open', 'New'] };
+    const m = map[st] || ['b-neutral', st];
+    return `<span class="badge ${m[0]}">${U.esc(m[1])}</span>`;
+  };
+  U.sevBadge = (sv) => { const m = { LOW: ['b-done', 'Low'], MEDIUM: ['b-postponed', 'Medium'], HIGH: ['b-open', 'High'], CRITICAL: ['b-open', 'Critical'] }[sv] || ['b-neutral', sv || '—']; return `<span class="badge ${m[0]}">${U.esc(m[1])}</span>`; };
+  U.progress = (pct, cls) => `<div class="progress ${cls || ''}"><i style="width:${Math.max(0, Math.min(100, Number(pct) || 0))}%"></i></div>`;
+  U.progressRow = (pct, cls) => `<div class="progress-row">${U.progress(pct, cls)}<span class="mono small">${Number(pct) || 0}%</span></div>`;
+  U.progressClass = (st) => ({ IN_PROGRESS: 'p-blue', DONE: 'p-green', SHUTDOWN: 'p-purple', POSTPONED: 'p-amber' }[st] || '');
+
+  // ---------- media helpers ----------
+  U.compressImage = (file, maxSide, quality) => new Promise((resolve, reject) => {
+    const img = new Image(); const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const side = maxSide || 1400; let w = img.width, hgt = img.height;
+      if (Math.max(w, hgt) > side) { const k = side / Math.max(w, hgt); w = Math.round(w * k); hgt = Math.round(hgt * k); }
+      const c = document.createElement('canvas'); c.width = w; c.height = hgt;
+      c.getContext('2d').drawImage(img, 0, 0, w, hgt);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', quality || 0.8));
+    };
+    img.onerror = (e) => { URL.revokeObjectURL(url); reject(new Error('Gagal membaca gambar')); };
+    img.src = url;
+  });
+
+  U.photoUrl = (p) => (p && (p.url || p.dataUrl || p.data_url)) || '';
+
+  // ---------- report value helpers ----------
+  // A leaf is either the row itself or one of its subrows.
+  U.leavesOfGroup = (g) => {
+    const out = [];
+    for (const r of (g.rows || [])) {
+      if (r.kind === 'block') for (const sr of (r.subrows || [])) out.push(Object.assign({}, sr, { parent: r }));
+      else out.push(r);
+    }
+    return out;
+  };
+  U.leafLabel = (leaf) => leaf.kind === 'block' || leaf.parent ? `${leaf.parent ? leaf.parent.item : ''}${leaf.sub ? ' · ' + leaf.sub : ''}` : leaf.item;
+  U.leafFullLabel = (leaf) => {
+    if (leaf.parent) return `${leaf.parent.item}${leaf.sub ? ' — ' + leaf.sub : ''}`;
+    return leaf.item || leaf.sub || '';
+  };
+  // editable flag for current report type
+  U.leafBoxes = (leaf) => (leaf.boxes || []);
+  U.leafHasBothBoxes = (leaf) => {
+    if (leaf.inputType !== 'checkbox') return false;
+    const cols = new Set((leaf.boxes || []).map((b) => b.col));
+    return cols.has('start') && cols.has('end');
+  };
+  U.leafEditable = (leaf, type) => {
+    if (leaf.inputType === 'checkbox') {
+      // two separate boxes (Start + End) → each type edits its own box; a single box belongs to its column only
+      const boxes = leaf.boxes || [];
+      if (U.leafHasBothBoxes(leaf)) return boxes.some((b) => b.col === (type === 'AWAL' ? 'start' : 'end'));
+      return boxes.length > 0 && boxes[0].col === (type === 'AWAL' ? 'start' : 'end');
+    }
+    return true;
+  };
+  U.leafKey = (leaf, type) => {
+    if (leaf.inputType === 'checkbox' && U.leafHasBothBoxes(leaf)) return leaf.id + '.' + (type === 'AWAL' ? 'start' : 'end');
+    return leaf.id;
+  };
+  U.isValueFilled = (leaf, v) => {
+    if (leaf.inputType === 'checkbox') return v === true;
+    return v !== undefined && v !== null && String(v).trim() !== '';
+  };
+  U.isBadValue = (leaf, v) => {
+    if (!U.isValueFilled(leaf, v)) return false;
+    const s = String(v).trim().toLowerCase();
+    if (leaf.inputType === 'choice') {
+      if (['no', 'not normal', 'leakage', 'not installed', 'false', 'ng', 'abnormal', 'off'].includes(s)) return true;
+      return false;
+    }
+    if (leaf.inputType === 'checkbox') return false;
+    return false;
+  };
+
+  // param index for quick lookup: key -> {area, group, leaf, section}
+  const idxCache = {};
+  U.paramIndex = (area) => {
+    if (idxCache[area]) return idxCache[area];
+    const tpl = window.FO_TEMPLATES && window.FO_TEMPLATES[area]; const idx = {};
+    if (tpl) for (const g of tpl.groups) for (const leaf of U.leavesOfGroup(g)) idx[leaf.id] = { area, group: g, leaf, section: g.section };
+    idxCache[area] = idx; return idx;
+  };
+  U.paramLabelById = (area, id) => {
+    const p = U.paramIndex(area)[id]; if (!p) return id; return U.leafFullLabel(p.leaf);
+  };
+  U.defaultValue = (leaf) => leaf.inputType === 'checkbox' ? false : '';
+
+  // ---------- misc ----------
+  U.areaName = { FSF: 'FSF · Flash Smelting Furnace', FCF: 'FCF · Flash Converting Furnace', GH: 'Gas Handling & Acid Plant' };
+  U.areaShort = { FSF: 'FSF', FCF: 'FCF', GH: 'GH' };
+  U.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
+  U.uid = (prefix) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
+  U.crewBadge = (c) => c ? `<span class="badge b-neutral">Grup ${U.esc(c)}</span>` : '';
+  U.roleLabel = { FO: 'Field Operator', SUPERVISOR: 'Supervisor', MAINTENANCE: 'Maintenance', ADMIN: 'Admin' };
+
+  window.U = U;
+})();

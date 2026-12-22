@@ -1,0 +1,355 @@
+/* AMMAN FO Inspection — core app: shell, router, login, dashboard, start inspection */
+(function () {
+  'use strict';
+  const { $, $$, h, esc, icon } = U;
+  const App = { state: { route: '', params: {}, user: null, summary: null, slot: null, booted: false }, views: {} };
+  window.App = App;
+
+  App.nav = [
+    { route: 'dashboard', label: 'Beranda', icon: 'home' },
+    { route: 'start', label: 'Mulai Inspeksi', icon: 'clipboard' },
+    { route: 'reports', label: 'Laporan & Draft', icon: 'file', countKey: 'drafts' },
+    { route: 'findings', label: 'Finding', icon: 'search', countKey: 'openFindings' },
+    { route: 'maintenance', label: 'Maintenance', icon: 'wrench' },
+    { route: 'shutdown', label: 'Shutdown', icon: 'power', countKey: 'shutdown' },
+    { route: 'pdf', label: 'Download PDF', icon: 'download' },
+    { route: 'settings', label: 'Pengaturan', icon: 'settings' },
+  ];
+  App.tabs = [
+    { route: 'dashboard', label: 'Beranda', icon: 'home' },
+    { route: 'findings', label: 'Finding', icon: 'search' },
+    { route: 'start', label: '', icon: 'plus', plus: true },
+    { route: 'maintenance', label: 'Maint.', icon: 'wrench' },
+    { route: 'shutdown', label: 'Shutdown', icon: 'power' },
+  ];
+
+  // ---------- routing ----------
+  App.parseHash = () => {
+    const raw = (location.hash || '#/dashboard').replace(/^#\/?/, '');
+    const [path, qs] = raw.split('?');
+    const parts = path.split('/').filter(Boolean);
+    const params = {}; new URLSearchParams(qs || '').forEach((v, k) => params[k] = v);
+    return { route: parts[0] || 'dashboard', sub: parts[1] || '', sub2: parts[2] || '', params };
+  };
+  App.go = (hash) => { if (location.hash === hash) App.render(); else location.hash = hash; };
+  App.routeHash = (r, p, q) => '#/' + r + (p ? '/' + p : '') + (q ? '?' + new URLSearchParams(q).toString() : '');
+
+  App.counts = () => {
+    const s = App.state.summary; if (!s) return {};
+    return { drafts: s.kpi.drafts, openFindings: s.kpi.openTickets, shutdown: s.kpi.shutdown };
+  };
+
+  // ---------- shell ----------
+  function userBlock(u) {
+    const ini = (u.name || '?').split(' ').map((x) => x[0]).slice(0, 2).join('').toUpperCase();
+    return `<div class="user-chip"><span class="avatar">${esc(ini)}</span><div class="grow"><b>${esc(u.name)}</b><small>${esc(u.id_badge)} · ${u.crew ? 'Grup ' + esc(u.crew) : ''} · ${esc(U.roleLabel[u.role] || u.role)}</small></div></div>`;
+  }
+  function sidebarHtml(route) {
+    const c = App.counts(); const u = App.state.user;
+    return `<aside class="sidebar glass" style="background:rgba(255,255,255,.66)">
+      <div class="brand"><img src="assets/img/logo-amman.svg" alt="Amman"><div><b>AMMAN</b><span>FO Inspection</span></div></div>
+      ${App.nav.map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span>${n.countKey && c[n.countKey] ? `<span class="count ${n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : ''}">${c[n.countKey]}</span>` : ''}</button>`).join('')}
+      <div class="nav-spacer"></div>
+      ${userBlock(u)}
+      <div class="flex items-center justify-between small muted" style="padding:6px 8px 0"><span>Double Flash Smelter</span><span style="color:var(--done);font-weight:700">● Online</span></div>
+    </aside>`;
+  }
+  function bottomTabs(route) {
+    const active = route === 'form' ? 'start' : route;
+    return App.tabs.map((t) => t.plus
+      ? `<button data-nav="${t.route}" aria-label="Mulai Inspeksi"><span class="bt-plus">${icon('plus', 24)}</span></button>`
+      : `<button class="${active === t.route ? 'active' : ''}" data-nav="${t.route}">${icon(t.icon, 20)}<span>${t.label}</span></button>`).join('');
+  }
+
+  App.mountShell = () => {
+    const root = $('#app');
+    root.innerHTML = `<div class="shell">${sidebarHtml(App.state.route)}<main class="main" id="main"></main></div>
+      <div class="scrim" id="scrim"></div><nav class="drawer" id="drawer" aria-label="Menu"></nav>
+      <div id="overlay-root"></div><div class="toast-wrap"></div>`;
+    bindShellEvents();
+  };
+  function openDrawer() {
+    const d = $('#drawer'); d.innerHTML = `<div class="brand"><img src="assets/img/logo-amman.svg" alt="Amman"><div><b>AMMAN</b><span>FO Inspection</span></div></div>
+      ${App.nav.map((n) => `<button class="nav-item" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span></button>`).join('')}
+      <div class="nav-spacer"></div>${userBlock(App.state.user)}
+      <button class="btn btn-ghost mt-8" data-act="logout">${icon('logout')} Keluar</button>`;
+    d.classList.add('open'); $('#scrim').classList.add('open');
+  }
+  function closeDrawer() { const d = $('#drawer'); if (d) d.classList.remove('open'); const s = $('#scrim'); if (s) s.classList.remove('open'); }
+
+  function bindShellEvents() {
+    document.addEventListener('click', (ev) => {
+      const nav = ev.target.closest('[data-nav]');
+      if (nav) { closeDrawer(); App.go(App.routeHash(nav.dataset.nav)); return; }
+      const act = ev.target.closest('[data-act]');
+      if (act && act.dataset.act === 'logout') { Api.logout(); location.hash = '#/login'; location.reload(); }
+      if (ev.target.id === 'scrim') closeDrawer();
+    });
+    window.addEventListener('hashchange', () => App.render());
+  }
+
+  // ---------- login ----------
+  App.renderLogin = () => {
+    document.body.innerHTML = '<div id="app" class="app-root" aria-live="polite"></div><div id="overlay-root"></div><div id="toast-root" class="toast-root" aria-live="assertive"></div>';
+    const root = $('#app');
+    root.innerHTML = `<div class="login-wrap"><div class="login-card">
+      <section class="login-left">
+        <div class="flex items-center gap-12"><img src="assets/img/logo-amman.svg" width="42" height="42" alt="Amman"><div><b style="font-family:var(--font-head);font-size:15px">AMMAN</b><div class="small" style="color:#B9C7DB">PT Amman Mineral Nusa Tenggara</div></div></div>
+        <span class="badge b-gold" style="width:max-content">● Double Flash Smelter</span>
+        <h1>Digitalisasi Inspeksi Field Operator</h1>
+        <p>Catat parameter FSF, FCF, dan Gas Handling 2× per shift, pantau handover antar grup, dan hasilkan PDF resmi 100% sesuai template.</p>
+        <div class="flex" style="flex-direction:column;gap:10px;margin-top:auto">
+          <div class="feature"><span class="dot">${icon('check', 16)}</span><span>Auto-save draft & riwayat 20 versi terakhir</span></div>
+          <div class="feature"><span class="dot">${icon('check', 16)}</span><span>Nilai referensi Akhir Shift sebelumnya tampil otomatis</span></div>
+          <div class="feature"><span class="dot">${icon('check', 16)}</span><span>Finding langsung menjadi tiket Maintenance & Shutdown</span></div>
+        </div>
+      </section>
+      <section class="login-right">
+        <div class="seg" style="align-self:flex-start"><button class="active" disabled>1. Masuk ID Badge</button><button disabled>2. Mulai Inspeksi</button></div>
+        <h2 style="font-size:24px;margin-top:18px">Masuk Akun Operator</h2>
+        <p class="muted small">Gunakan ID Badge masing-masing untuk akuntabilitas pengisian per shift.</p>
+        <form id="login-form" autocomplete="on">
+          <div class="field"><label for="lg-user">Username (ID Badge)</label>
+            <input id="lg-user" class="input" name="username" placeholder="Contoh: 10700300 atau trial" autocomplete="username" required></div>
+          <div class="field"><label for="lg-pass">Password</label>
+            <div class="pw-row"><input id="lg-pass" class="input" name="password" type="password" placeholder="Masukkan password" autocomplete="current-password" required>
+              <button type="button" class="btn btn-ghost btn-icon" id="toggle-pw" aria-label="Tampilkan password">${icon('search')}</button></div></div>
+          <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
+          <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
+        </form>
+        <div class="demo-hint">Akun demo: <b class="mono">trial</b> / <b class="mono">trial</b> (Admin) · <b class="mono">10700300</b> / <b class="mono">trial</b> (FO) · <b class="mono">trial.maint</b> / <b class="mono">trial</b> (Maintenance)</div>
+        <div class="flex justify-between small muted mt-16"><span>Wajib ganti password saat login pertama.</span><span class="mono">v1.1 · PWA Ready</span></div>
+      </section></div></div>`;
+    $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
+    $('#login-form').onsubmit = async (e) => {
+      e.preventDefault(); const err = $('#lg-err'); err.style.display = 'none';
+      const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Memeriksa…';
+      try {
+        const u = await Api.login($('#lg-user').value.trim(), $('#lg-pass').value);
+        App.state.user = u;
+        if (u.must_change_password) { App.go('#/settings?pw=1'); } else App.go('#/dashboard');
+        await App.boot();
+        await App.render();
+      } catch (ex) { err.textContent = ex.message || 'Login gagal'; err.style.display = 'block'; }
+      btn.disabled = false; btn.textContent = 'Masuk & Pilih Sesi Inspeksi';
+    };
+  };
+
+  // ---------- boot / render ----------
+  App.boot = async () => {
+    if (!App.state.user) return;
+    try { App.state.summary = await Api.dashboard.summary(); } catch (e) { App.state.summary = null; }
+    App.state.booted = true;
+  };
+
+  App.render = async () => {
+    const { route, sub, sub2, params } = App.parseHash();
+    App.state.route = route; App.state.params = params; App.state.sub = sub; App.state.sub2 = sub2;
+    if (route === 'login' || !App.state.user) { App.renderLogin(); return; }
+    // shell is mounted once
+    if (!$('#main')) { App.mountShell(); }
+    // refresh counts quietly
+    try { App.state.summary = await Api.dashboard.summary(); } catch (e) {}
+    // update sidebar active states
+    const shell = $('.shell'); if (shell) { shell.querySelector('.sidebar').outerHTML = sidebarHtml(route); }
+    const main = $('#main'); main.className = 'main has-bottom-tabs';
+    // mobile top bar
+    const isSub = route === 'form' || route === 'ticket' || (route === 'reports' && !!sub) || (route === 'shutdown' && !!sub);
+    let html = '';
+    const page = sub ? (route + '.' + sub) : route;
+    if (route === 'form') html = await App.views.form(params);
+    else if (route === 'ticket') html = await App.views.ticket(sub);
+    else if (route === 'shutdown' && sub) html = await App.views.shutdownItem(sub);
+    else if (route === 'reports' && sub) html = await App.views.reportDetail(sub);
+    else if (App.views[page]) html = await App.views[page](params);
+    else if (App.views[route]) html = await App.views[route](params);
+    else html = `<div class="glass card">Halaman tidak ditemukan.</div>`;
+    main.innerHTML = `<div class="mobile-top">${isSub
+      ? `<button class="btn btn-ghost btn-icon" data-act="back" aria-label="Kembali">${icon('chevron')}</button><div class="grow"><b style="font-family:var(--font-head)">${esc(App.state.title || 'AMMAN FO Inspection')}</b></div>`
+      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img src="assets/img/logo-amman.svg" width="30" height="30" alt="Amman"><div class="grow"><b style="font-family:var(--font-head);font-size:14px">AMMAN FO</b><div class="small muted">${esc(App.state.user.name.split(' ')[0])} · ${App.state.user.crew ? 'Grup ' + esc(App.state.user.crew) : esc(U.roleLabel[App.state.user.role])}</div></div>`}</div>` + html;
+    // bottom tabs (not on form/ticket deep views)
+    let bt = $('#bottom-tabs'); if (!bt) { bt = h('<nav class="bottom-tabs" id="bottom-tabs"></nav>'); document.body.appendChild(bt); }
+    bt.innerHTML = bottomTabs(route); bt.style.display = isSub ? 'none' : '';
+    if (isSub) main.classList.remove('has-bottom-tabs');
+    const db = $('#btn-drawer'); if (db) db.onclick = openDrawer;
+    const back = main.querySelector('[data-act="back"]'); if (back) back.onclick = () => history.length > 1 ? history.back() : App.go('#/dashboard');
+    window.scrollTo(0, 0);
+    if (route === 'shutdown' && sub && App.afterRender.shutdownItem) App.afterRender.shutdownItem();
+    else if (App.afterRender[route]) App.afterRender[route](params);
+  };
+  App.afterRender = {};
+  App.views = {};
+
+  // ---------- dashboard ----------
+  App.views.dashboard = async () => {
+    const u = App.state.user; const s = App.state.summary || await Api.dashboard.summary();
+    const hour = new Date().getHours(); const greet = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 19 ? 'Selamat Sore' : 'Selamat Malam';
+    const c = s.kpi; const shift = U.currentShift(); const today = U.todayStr();
+    const st = c.statuses || {};
+    const areaCards = ['FSF', 'FCF', 'GH'].map((a) => {
+      const b = s.byArea[a] || { submitted: 0, draft: 0 }; const pic = App.picName(a);
+      const draft = (s.myDrafts || []).find((r) => r.area === a);
+      return `<div class="area-card ${draft ? 'active' : ''}" data-act="area" data-area="${a}">
+        <span class="area-ico">${a === 'GH' ? 'GH' : a}</span>
+        <div class="grow"><b style="font-family:var(--font-head);font-size:14px">${esc(U.areaName[a])}</b>
+          <div class="small muted">${b.submitted}/4 slot submitted · ${b.draft} draft · PIC: ${esc(pic || '—')}</div>
+          <div class="flex gap-8 mt-8">${draft ? `<span class="badge b-draft">Draft ${esc(U.typeLabel(draft.inspection_type))}</span><button class="btn btn-gold btn-sm" data-act="open-report" data-id="${esc(draft.report_id)}">Lanjutkan</button>` : b.submitted >= 4 ? '<span class="badge b-done">Lengkap</span>' : `<button class="btn btn-soft btn-sm" data-act="area" data-area="${a}">Isi Form ${a}</button>`}</div>
+        </div></div>`;
+    }).join('');
+    const recent = (s.recent || []).map((t) => ticketMini(t)).join('') || '<div class="empty">Belum ada tiket maintenance.</div>';
+    const pct = c.todaySlots ? Math.round(c.todaySubmitted / c.todaySlots * 100) : 0;
+    const myDraft = (s.myDrafts || [])[0];
+    const tasks = [];
+    if (myDraft) tasks.push(`<div class="glass card" style="padding:12px"><div class="flex gap-8 items-center"><span class="badge b-gold">${esc(myDraft.area)}</span><div class="grow"><b class="small">Lanjutkan Draft — ${esc(U.typeLabel(myDraft.inspection_type))} ${esc(U.curShiftLabel(myDraft.shift))}</b><div class="small muted">terakhir ${esc(U.fmtDateTime(myDraft.updated_at))}</div></div></div><button class="btn btn-gold btn-sm btn-block mt-8" data-act="open-report" data-id="${esc(myDraft.report_id)}">Lanjutkan Draft</button></div>`);
+    else tasks.push(`<div class="glass card" style="padding:12px"><b class="small">Belum ada draft aktif</b><div class="small muted">Mulai inspeksi ${U.curShiftLabel(shift)} — Awal atau Akhir Shift.</div></div>`);
+    const roster = (s.roster || []).slice(0, 3);
+    return `<div class="flex justify-between items-center wrap gap-12">
+        <div><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Double Flash Operation Report siap diisi. Nilai handover <b>${esc(shift === 'DAY' ? 'Night Akhir' : 'Day Akhir')}</b> sudah tersedia pada setiap parameter.</div></div>
+        <div class="flex gap-8 items-center"><span class="badge b-soft">${icon('clock', 13)} ${esc(U.curShiftLabel(shift))} Shift · ${esc(U.SHIFT[shift].hours)}</span><button class="btn btn-gold" data-nav="start">${icon('plus')} Mulai Inspeksi</button></div>
+      </div>
+      <div class="glass card" style="display:grid;grid-template-columns:1.6fr 1fr;gap:18px;align-items:center">
+        <div><div class="flex gap-8 wrap"><span class="badge b-soft badge-dot">PIC Area: ${esc((u.area_pic || []).map((a) => a).join(', ') || '—')} · Grup ${esc(u.crew || '—')}</span></div>
+          <div class="mt-12 flex gap-16 items-center wrap"><div><div style="font-family:var(--font-head);font-weight:800;font-size:22px">${esc(today && U.fmtDate(today))}</div><div class="small muted">${icon('clock', 12)} Shift ${esc(U.curShiftLabel(shift))} · ${esc(U.SHIFT[shift].hours)} WITA</div></div>
+          <div class="flex gap-16"><div><div class="small muted">Laporan Hari Ini</div><b class="mono" style="font-size:20px">${c.todaySubmitted}<span class="muted">/${c.todaySlots}</span></b></div>
+          <div><div class="small muted">Kepatuhan Shift</div><div class="flex items-center gap-8"><b class="mono" style="font-size:20px">${pct}%</b>${U.progress(pct)}</div></div></div></div></div>
+        <div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="small muted">Kepatuhan Shift</div><div class="flex items-center gap-12 mt-8"><div class="badge b-gold" style="font-size:18px;padding:10px 16px">${pct}%</div><div class="small">${c.todaySubmitted}/${c.todaySlots} slot terisi hari ini<br><span class="muted">Draft tersimpan otomatis</span></div></div></div>
+      </div>
+      <div class="grid g-4 kpi-grid">
+        ${kpiCard('Laporan Hari Ini', `${c.todaySubmitted} / ${c.todaySlots} Slot`, 'FSF · FCF · GH', 'check', 'green')}
+        ${kpiCard('Draft Menunggu', `${c.drafts} Draft`, myDraft ? `${myDraft.area} ${U.typeLabel(myDraft.inspection_type)}` : 'Tidak ada draft', 'file', '')}
+        ${kpiCard('Finding Open', `${c.openTickets} Tiket`, `Open ${st.OPEN || 0} · In Progress ${st.IN_PROGRESS || 0}`, 'alert', 'red')}
+        ${kpiCard('Item Shutdown', `${c.shutdown} Item`, `Rata-rata ${c.avgShutdownProgress}% progres`, 'power', 'purple')}
+      </div>
+      <div class="grid" style="grid-template-columns:1.7fr 1fr;gap:14px" id="dash-mid">
+        <div class="glass card"><div class="flex justify-between items-center"><div><div class="card-title">Status Area Double Flash</div><div class="small muted">Pilih area untuk melanjutkan draft atau mengisi form inspeksi.</div></div><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf', 14)} PDF</button></div>
+          <div class="flex gap-12 mt-12" style="flex-direction:column">${areaCards}</div></div>
+        <div class="glass card" style="background:var(--inverse);color:#EAF1FF;border-color:rgba(255,255,255,.12)">
+          <div class="flex justify-between items-center"><b style="font-family:var(--font-head)">Progres Maintenance</b><span class="small" style="color:#B9C7DB">Grup A / B / C</span></div>
+          <div class="mt-12" style="display:flex;flex-direction:column;gap:12px">
+            ${progLine('In Progress', `${st.IN_PROGRESS || 0} Tiket`, avgProgress(s.recent, 'IN_PROGRESS'), 'p-blue')}
+            ${progLine('Selesai Minggu Ini', `${st.DONE || 0} Tiket`, 100, 'p-green')}
+            ${progLine('Shutdown Queue', `${st.SHUTDOWN || 0} Item`, c.avgShutdownProgress, 'p-purple')}
+          </div>
+          <div class="glass card mt-16" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12)"><div class="small" style="color:#B9C7DB">Laporan Gabungan (9 Hal.)</div><div class="flex items-center justify-between mt-8"><b class="small">FSF + FCF + GH · Format Asli</b><button class="btn btn-gold btn-sm" data-nav="pdf">${icon('download', 14)} Unduh</button></div></div>
+          <div class="small mt-12" style="color:#FFE9A8">Catatan Handover (${shift === 'DAY' ? 'Night Akhir' : 'Day Akhir'}) — nilai referensi tiap parameter tampil di kolom riwayat form.</div>
+        </div>
+      </div>
+      <div class="glass card"><div class="flex justify-between items-center"><div class="card-title">Finding & Tiket Maintenance Terbaru</div><button class="btn btn-soft btn-sm" data-nav="maintenance">Lihat Semua</button></div>
+        <div class="grid g-3 mt-12">${recent}</div></div>
+      <style>@media(max-width:1023px){#dash-mid{grid-template-columns:1fr!important}}@media(max-width:479px){#dash-mid{grid-template-columns:1fr!important}}</style>`;
+  };
+  App.picName = (area) => {
+    // PIC name is derived from the roster-ish info in summary; fallback known names
+    const s = App.state.summary || {}; if (s.picByArea && s.picByArea[area]) return s.picByArea[area];
+    return { FSF: 'Andi P.', FCF: 'Syamsul B.', GH: 'Baskoro D.' }[area] || '';
+  };
+  function avgProgress(list, status) { const a = (list || []).filter((x) => x.status === status); if (!a.length) return 0; return Math.round(a.reduce((s, x) => s + (x.progress || 0), 0) / a.length); }
+  function kpiCard(title, val, sub, ic, cls) {
+    return `<div class="glass kpi"><div class="k-top"><span>${esc(title)}</span><span class="k-ico">${icon(ic)}</span></div><div class="k-val">${esc(val)}</div><div class="k-sub ${cls || ''}">${esc(sub)}</div></div>`;
+  }
+  function progLine(label, val, pct, cls) {
+    return `<div><div class="flex justify-between small"><span>${esc(label)} (${esc(val)})</span><b class="mono">${pct}%</b></div><div class="progress ${cls}" style="margin-top:6px;background:rgba(255,255,255,.14)"><i style="width:${pct}%"></i></div></div>`;
+  }
+  function ticketMini(t) {
+    const pc = U.progressClass(t.status);
+    return `<div class="glass card" style="padding:12px;cursor:pointer" data-act="open-ticket" data-id="${esc(t.ticket_id)}">
+      <div class="flex justify-between items-start gap-8"><span class="mono small muted">${esc(t.ticket_id)}</span>${U.statusBadge(t.status)}</div>
+      <b class="small" style="display:block;margin-top:6px;font-family:var(--font-head)">${esc(t.title)}</b>
+      <div class="small muted">${esc(t.area)} · ${esc(t.severity)} · Pelapor: ${esc(t.reporter_name)} (Grup ${esc(t.reporter_crew)})</div>
+      <div class="mt-8">${U.progressRow(t.progress || 0, pc)}</div></div>`;
+  }
+
+  // dashboard actions
+  App.afterRender.dashboard = () => {
+    $$('[data-act="area"]').forEach((el) => el.addEventListener('click', (e) => { e.stopPropagation(); App.go(App.routeHash('start', '', { area: el.dataset.area })); }));
+    $$('[data-act="open-report"]').forEach((el) => el.addEventListener('click', (e) => { e.stopPropagation(); App.openReport(el.dataset.id); }));
+    $$('[data-act="open-ticket"]').forEach((el) => el.addEventListener('click', () => App.go('#/ticket/' + el.dataset.id)));
+  };
+
+  App.openReport = async (id) => {
+    try {
+      const data = await Api.reports.get(id);
+      const r = data.report;
+      if (r.status === 'SUBMITTED') App.go('#/reports/' + id);
+      else App.go(App.routeHash('form', '', { id: r.report_id }));
+    } catch (e) { U.toast(e.message, 'err'); }
+  };
+
+  // ---------- start inspection ----------
+  App.views.start = async (params) => {
+    const u = App.state.user;
+    const areas = (u.area_pic && u.area_pic.length ? u.area_pic : ['FSF', 'FCF', 'GH']).filter((a) => window.FO_TEMPLATES[a]);
+    const st = App.state.start || (App.state.start = { area: (params && params.area) || areas[0], date: U.todayStr(), shift: U.currentShift(), type: 'AWAL' });
+    if (params && params.area) st.area = params.area;
+    const slot = await Api.reports.slotInfo({ area: st.area, date: st.date, shift: st.shift }).catch(() => null);
+    const prev = await Api.reports.prevRef({ area: st.area, date: st.date, shift: st.shift }).catch(() => null);
+    const curSlot = slot ? (st.type === 'AWAL' ? { sub: slot.awalSubmitted, draft: slot.awalDraft } : { sub: slot.akhirSubmitted, draft: slot.akhirDraft }) : { sub: null, draft: null };
+    const others = st.type === 'AWAL' ? slot && slot.akhirSubmitted : slot && slot.awalSubmitted;
+    const refLabel = prev && prev.ref ? prev.ref.label : (st.shift === 'DAY' ? 'Night Akhir' : 'Day Akhir');
+    const refWho = prev && prev.reports && prev.reports.length ? prev.reports.map((r) => `${r.fo_name} · ${U.typeLabel(r.inspection_type)} ${U.curShiftLabel(r.shift)}`).join(', ') : 'Belum ada laporan submitted pada shift sebelumnya';
+    const refDate = prev && prev.ref ? prev.ref.date : U.todayStr();
+    let actionHtml = '';
+    if (curSlot.sub) actionHtml = `<div class="badge b-done">✓ Sudah submitted oleh ${esc(curSlot.sub.fo_name)}</div><div class="flex gap-8 mt-12"><button class="btn btn-soft" data-act="view-report" data-id="${esc(curSlot.sub.report_id)}">${icon('file')} Lihat Laporan</button><button class="btn btn-gold" data-act="download-one" data-id="${esc(curSlot.sub.report_id)}">${icon('pdf')} Download PDF</button></div>`;
+    else if (curSlot.draft) {
+      const mine = curSlot.draft.mine;
+      actionHtml = `<div class="badge b-draft">Draft milik ${esc(curSlot.draft.fo_name)} · terakhir ${esc(U.fmtDateTime(curSlot.draft.updated_at))}</div><div class="flex gap-8 mt-12 wrap"><button class="btn btn-gold" data-act="resume" data-id="${esc(curSlot.draft.report_id)}">${icon('chevron')} Lanjutkan Draft</button>${mine ? `<button class="btn btn-ghost" data-act="delete-draft" data-id="${esc(curSlot.draft.report_id)}">${icon('trash')} Hapus Draft</button>` : ''}</div>`;
+    } else actionHtml = `<button class="btn btn-gold" data-act="begin">${icon('plus')} Mulai Inspeksi ${esc(U.typeLabel(st.type))}</button>`;
+    const seg = (name, opts, cur) => `<div class="seg" role="tablist">${opts.map((o) => `<button class="${o.v === cur ? 'active' : ''}" data-set="${name}" data-v="${o.v}">${o.l}</button>`).join('')}</div>`;
+    return `<div><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Pilih area, shift, jenis inspeksi, dan tanggal kerja. Inspeksi dilakukan 2× per shift: Awal Shift dan Akhir Shift.</div></div>
+      <div class="glass card">
+        <div class="card-title">Pilih Area Smelter</div>
+        <div class="grid g-3 mt-12">${areas.map((a) => `<div class="area-card ${st.area === a ? 'active' : ''}" data-set="area" data-v="${a}"><span class="area-ico">${a === 'GH' ? 'GH' : a}</span><div><b style="font-family:var(--font-head);font-size:14px">${esc(U.areaName[a])}</b><div class="small muted">${T.count(a)} parameter · format ${T.paper(a)}</div></div></div>`).join('')}</div>
+      </div>
+      <div class="grid g-2">
+        <div class="glass card"><div class="card-title">Shift</div><div class="mt-12">${seg('shift', [{ v: 'DAY', l: '☀ Day Shift · ' + U.SHIFT.DAY.hours }, { v: 'NIGHT', l: '☾ Night Shift · ' + U.SHIFT.NIGHT.hours }], st.shift)}</div>
+          <div class="card-title mt-16">Jenis Inspeksi</div><div class="mt-12">${seg('type', [{ v: 'AWAL', l: 'Awal Shift' }, { v: 'AKHIR', l: 'Akhir Shift' }], st.type)}</div></div>
+        <div class="glass card"><div class="card-title">Tanggal Kerja</div><input class="input mt-12" type="date" id="st-date" value="${esc(st.date)}" style="max-width:220px">
+          <div class="small muted mt-8">Inspeksi Night shift setelah jam 00:00 tetap dihitung pada tanggal kerja malam sebelumnya bila dipilih manual.</div></div>
+      </div>
+      <div class="grid g-2">
+        <div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${esc(U.typeLabel(st.type))} ${esc(U.curShiftLabel(st.shift))} · ${esc(U.fmtDate(st.date))}</div>
+          <div class="mt-8 small muted">${others ? `Slot pasangan sudah submitted oleh <b>${esc(others.fo_name)}</b>.` : 'Slot pasangan belum submitted.'}</div>
+          <div class="mt-12 flex wrap gap-8 items-center">${actionHtml}</div></div>
+        <div class="glass card" style="background:#E8F3FF;border-color:#CFE4FF;box-shadow:none"><div class="card-title">${icon('history', 15)} Riwayat ${esc(U.curShiftLabel(prev && prev.ref ? prev.ref.shift : st.shift))} ${st.shift === 'DAY' ? 'Akhir' : 'Akhir'} — ${esc(U.fmtDate(refDate))}</div>
+          <div class="small mt-8"><b>${esc(refLabel)}</b>: ${esc(refWho)}</div>
+          <div class="small muted mt-8">Nilai ${esc(refLabel)} akan tampil pada badge riwayat setiap parameter saat form dikelola.</div></div>
+      </div>`;
+  };
+  const T = {
+    count: (a) => { const t = window.FO_TEMPLATES[a]; let n = 0; for (const g of t.groups) n += U.leavesOfGroup(g).length; return n; },
+    paper: (a) => a === 'FCF' ? 'Letter' : 'A4',
+  };
+  App.afterRender.start = () => {
+    $$('[data-set]').forEach((el) => el.addEventListener('click', () => { const st = App.state.start; st[el.dataset.set] = el.dataset.v; App.render(); }));
+    const d = $('#st-date'); if (d) d.onchange = () => { App.state.start.date = d.value || U.todayStr(); App.render(); };
+    $$('[data-act="begin"]').forEach((el) => el.addEventListener('click', async () => {
+      const st = App.state.start;
+      try {
+        const data = await Api.reports.create({ area: st.area, date: st.date, shift: st.shift, inspection_type: st.type });
+        App.go(App.routeHash('form', '', { id: data.report.report_id }));
+      } catch (e) { U.toast(e.message, 'err'); }
+    }));
+    $$('[data-act="resume"]').forEach((el) => el.addEventListener('click', () => App.go(App.routeHash('form', '', { id: el.dataset.id }))));
+    $$('[data-act="view-report"]').forEach((el) => el.addEventListener('click', () => App.go('#/reports/' + el.dataset.id)));
+    $$('[data-act="delete-draft"]').forEach((el) => el.addEventListener('click', async () => {
+      if (!confirm('Hapus draft ini? Riwayat versi draft akan hilang.')) return;
+      try { await Api.reports.deleteDraft({ report_id: el.dataset.id }); U.toast('Draft dihapus'); App.render(); } catch (e) { U.toast(e.message, 'err'); }
+    }));
+    $$('[data-act="download-one"]').forEach((el) => el.addEventListener('click', async () => {
+      try { const { report } = await Api.reports.get(el.dataset.id); await PdfExporter.download([specFromReport(report)], { single: true }); U.toast('PDF diunduh', 'ok'); } catch (e) { U.toast(e.message, 'err'); }
+    }));
+  };
+
+  window.specFromReport = (r) => ({ area: r.area, awal: r.inspection_type === 'AWAL' ? r : null, akhir: r.inspection_type === 'AKHIR' ? r : null });
+
+  // boot
+  (async function boot() {
+    const u = await Api.restoreSession();
+    if (u) { App.state.user = u; }
+    await App.render();
+    window.addEventListener('hashchange', () => { /* handled in bindShellEvents once shell mounted */ });
+  })();
+
+  // global helpers for other modules
+  window.AppUtil = { T, kpiCard, ticketMini, userBlock };
+})();

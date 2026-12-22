@@ -1,0 +1,17 @@
+{
+  "name": "AMMAN FO Inspection",
+  "short_name": "FO Inspection",
+  "description": "Double Flash Operation Report — inspeksi FSF, FCF, Gas Handling",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#0B1C30",
+  "theme_color": "#F2B705",
+  "icons": [
+    {
+      "src": "assets/img/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+.DS_Store
+Thumbs.db
+*.log
+node_modules/
+/tmp/
+.clasp.json
+**/.clasp.json
+.env
+.env.*
+
+# cache Python dari tools/
+__pycache__/
+*.pyc
+
+# aset referensi lokal — tidak ikut repo
+design/
+stitch_fo_inspection_app_design.zip
+*.jpeg
+*.jpg
