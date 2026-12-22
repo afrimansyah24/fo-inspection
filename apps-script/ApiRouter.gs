@@ -25,14 +25,35 @@ var ApiRouter_ = (function () {
     return Utilities.formatDate(d, Config_.TZ, 'yyyy-MM-dd');
   }
 
+  // Aksi yang hanya MEMBACA data → tidak perlu lock, tidak menulis ulang sheet.
+  var READ_ONLY = {
+    'auth.me': true,
+    'users.list': true,
+    'reports.slotInfo': true,
+    'reports.list': true,
+    'reports.get': true,
+    'reports.history': true,
+    'reports.prevRef': true,
+    'findings.list': true,
+    'maintenance.list': true,
+    'maintenance.get': true,
+    'shutdown.list': true,
+    'dashboard.summary': true,
+  };
   var PUBLIC = { 'auth.login': true };
 
   function handle(action, token, payload) {
     payload = payload || {};
+    if (!handlers[action]) throw new Error('Aksi tidak dikenal: ' + action);
     if (PUBLIC[action]) return handlers[action](null, token, payload);
+    if (READ_ONLY[action]) {
+      return Db_.read(function (db) {
+        var u = Auth_.curUser(db, token);
+        return handlers[action](db, u, payload);
+      });
+    }
     return Db_.withDb(function (db) {
       var u = Auth_.curUser(db, token);
-      if (!handlers[action]) throw new Error('Aksi tidak dikenal: ' + action);
       return handlers[action](db, u, payload);
     });
   }

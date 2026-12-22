@@ -1,17 +1,28 @@
 /**
  * Spreadsheet persistence — satu baris per entitas (kolom A = id, B = JSON)
+ *
+ * Penting: getRange(row, col, numRows) menerima jumlah baris data, BUKAN nomor
+ * baris terakhir. Karena header ada di baris 1, jumlah baris data = last - 1.
  */
 var Db_ = (function () {
+  var COLLECTIONS = [
+    { key: 'users', idField: 'user_id', sheet: 'USERS' },
+    { key: 'reports', idField: 'report_id', sheet: 'REPORTS' },
+    { key: 'findings', idField: 'finding_id', sheet: 'FINDINGS' },
+    { key: 'tickets', idField: 'ticket_id', sheet: 'TICKETS' },
+    { key: 'shutdown', idField: 'shutdown_id', sheet: 'SHUTDOWN' },
+  ];
+
   function ss() { return SpreadsheetApp.openById(Config_.spreadsheetId()); }
   function sheet(name) {
-    const sh = ss().getSheetByName(name);
+    var sh = ss().getSheetByName(name);
     if (!sh) throw new Error('Sheet tidak ditemukan: ' + name);
     return sh;
   }
   function initSheets(spreadsheet) {
-    const names = Object.values(Config_.SHEETS);
+    var names = Object.keys(Config_.SHEETS).map(function (k) { return Config_.SHEETS[k]; });
     names.forEach(function (n) {
-      let sh = spreadsheet.getSheetByName(n);
+      var sh = spreadsheet.getSheetByName(n);
       if (!sh) sh = spreadsheet.insertSheet(n);
       if (sh.getLastRow() === 0) {
         sh.getRange(1, 1, 1, 3).setValues([['id', 'json', 'updated_at']]);
@@ -19,16 +30,16 @@ var Db_ = (function () {
       }
     });
     try {
-      const s1 = spreadsheet.getSheetByName('Sheet1');
+      var s1 = spreadsheet.getSheetByName('Sheet1');
       if (s1 && spreadsheet.getSheets().length > 1) spreadsheet.deleteSheet(s1);
     } catch (e) {}
   }
   function listEntities(sheetName) {
-    const sh = sheet(sheetName);
-    const last = sh.getLastRow();
+    var sh = sheet(sheetName);
+    var last = sh.getLastRow();
     if (last < 2) return [];
-    const rows = sh.getRange(2, 1, last, 2).getValues();
-    const out = [];
+    var rows = sh.getRange(2, 1, last - 1, 2).getValues();
+    var out = [];
     rows.forEach(function (row) {
       if (!row[0] || !row[1]) return;
       try { out.push(JSON.parse(row[1])); } catch (e) {}
@@ -36,44 +47,33 @@ var Db_ = (function () {
     return out;
   }
   function upsertEntity(sheetName, id, obj) {
-    const sh = sheet(sheetName);
-    const json = JSON.stringify(obj);
-    const now = new Date().toISOString();
-    const last = sh.getLastRow();
+    var sh = sheet(sheetName);
+    var json = JSON.stringify(obj);
+    var now = new Date().toISOString();
+    var last = sh.getLastRow();
     if (last < 2) {
       sh.appendRow([id, json, now]);
       return;
     }
-    const ids = sh.getRange(2, 1, last, 1).getValues().flat();
-    const idx = ids.indexOf(id);
-    if (idx >= 0) sh.getRange(idx + 2, 2, idx + 2, 3).setValues([[json, now]]);
+    var ids = sh.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return r[0]; });
+    var idx = ids.indexOf(id);
+    if (idx >= 0) sh.getRange(idx + 2, 2, 1, 2).setValues([[json, now]]);
     else sh.appendRow([id, json, now]);
   }
   function deleteEntity(sheetName, id) {
-    const sh = sheet(sheetName);
-    const last = sh.getLastRow();
+    var sh = sheet(sheetName);
+    var last = sh.getLastRow();
     if (last < 2) return;
-    const ids = sh.getRange(2, 1, last, 1).getValues().flat();
-    const idx = ids.indexOf(id);
+    var ids = sh.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return r[0]; });
+    var idx = ids.indexOf(id);
     if (idx >= 0) sh.deleteRow(idx + 2);
   }
-  function loadDb() {
-    return {
-      users: listEntities(Config_.SHEETS.USERS),
-      reports: listEntities(Config_.SHEETS.REPORTS),
-      findings: listEntities(Config_.SHEETS.FINDINGS),
-      tickets: listEntities(Config_.SHEETS.TICKETS),
-      shutdown: listEntities(Config_.SHEETS.SHUTDOWN),
-      draft_versions: loadDraftVersions_(),
-      settings: { shift_day: '07:00–19:00', shift_night: '19:00–07:00', roster: {} },
-    };
-  }
   function loadDraftVersions_() {
-    const sh = sheet(Config_.SHEETS.DRAFT_VERSIONS);
-    const last = sh.getLastRow();
-    const map = {};
+    var sh = sheet(Config_.SHEETS.DRAFT_VERSIONS);
+    var last = sh.getLastRow();
+    var map = {};
     if (last < 2) return map;
-    const rows = sh.getRange(2, 1, last, 2).getValues();
+    var rows = sh.getRange(2, 1, last - 1, 2).getValues();
     rows.forEach(function (row) {
       if (!row[0] || !row[1]) return;
       try { map[row[0]] = JSON.parse(row[1]); } catch (e) {}
@@ -81,43 +81,69 @@ var Db_ = (function () {
     return map;
   }
   function saveDraftVersions_(map) {
-    const sh = sheet(Config_.SHEETS.DRAFT_VERSIONS);
-    sh.getRange(2, 1, Math.max(2, sh.getLastRow()), 3).clearContent();
-    const keys = Object.keys(map);
-    keys.forEach(function (rid) {
+    var sh = sheet(Config_.SHEETS.DRAFT_VERSIONS);
+    var last = sh.getLastRow();
+    if (last >= 2) sh.getRange(2, 1, last - 1, 3).clearContent();
+    Object.keys(map).forEach(function (rid) {
       sh.appendRow([rid, JSON.stringify(map[rid]), new Date().toISOString()]);
     });
   }
-  function saveDb(db) {
-    const lock = LockService.getScriptLock();
-    lock.waitLock(30000);
-    try {
-      db.users.forEach(function (u) { upsertEntity(Config_.SHEETS.USERS, u.user_id, u); });
-      db.reports.forEach(function (r) { upsertEntity(Config_.SHEETS.REPORTS, r.report_id, r); });
-      db.findings.forEach(function (f) { upsertEntity(Config_.SHEETS.FINDINGS, f.finding_id, f); });
-      db.tickets.forEach(function (t) { upsertEntity(Config_.SHEETS.TICKETS, t.ticket_id, t); });
-      db.shutdown.forEach(function (s) { upsertEntity(Config_.SHEETS.SHUTDOWN, s.shutdown_id, s); });
-      saveDraftVersions_(db.draft_versions || {});
-    } finally { lock.releaseLock(); }
+  function loadDb() {
+    var db = {};
+    COLLECTIONS.forEach(function (c) { db[c.key] = listEntities(Config_.SHEETS[c.sheet]); });
+    db.draft_versions = loadDraftVersions_();
+    db.settings = { shift_day: '07:00–19:00', shift_night: '19:00–07:00', roster: {} };
+    return db;
   }
+  /** Snapshot JSON semua entitas — dipakai untuk mendeteksi entitas yang berubah saja. */
+  function snapshot(db) {
+    var snap = {};
+    COLLECTIONS.forEach(function (c) {
+      (db[c.key] || []).forEach(function (e) { snap[c.key + ':' + e[c.idField]] = JSON.stringify(e); });
+    });
+    snap['draft_versions'] = JSON.stringify(db.draft_versions || {});
+    return snap;
+  }
+  /** Simpan hanya entitas yang JSON-nya berbeda dari snapshot (plus yang baru). */
+  function saveChanges(db, snap) {
+    COLLECTIONS.forEach(function (c) {
+      (db[c.key] || []).forEach(function (e) {
+        var k = c.key + ':' + e[c.idField];
+        var json = JSON.stringify(e);
+        if (snap[k] !== json) upsertEntity(Config_.SHEETS[c.sheet], e[c.idField], e);
+      });
+    });
+    var dv = JSON.stringify(db.draft_versions || {});
+    if (snap['draft_versions'] !== dv) saveDraftVersions_(db.draft_versions || {});
+  }
+  /** Simpan SEMUA entitas (dipakai seed awal). */
+  function saveDb(db) {
+    saveChanges(db, {});
+  }
+  /** Baca-saja: tanpa lock & tanpa menulis ulang sheet. */
+  function read(fn) {
+    return fn(loadDb());
+  }
+  /** Mutasi: lock → load → mutator → simpan hanya yang berubah → unlock. */
   function withDb(mutator) {
-    const lock = LockService.getScriptLock();
+    var lock = LockService.getScriptLock();
     lock.waitLock(30000);
     try {
-      const db = loadDb();
-      const result = mutator(db);
-      saveDb(db);
+      var db = loadDb();
+      var snap = snapshot(db);
+      var result = mutator(db);
+      saveChanges(db, snap);
       return result;
-    } finally { lock.releaseLock(); }
+    } finally {
+      lock.releaseLock();
+    }
   }
   function audit(action, userName, entity, entityId, detail) {
-    const sh = sheet(Config_.SHEETS.AUDIT);
+    var sh = sheet(Config_.SHEETS.AUDIT);
     sh.appendRow([new Date().toISOString(), userName || 'system', action, entity, entityId || '', detail || '']);
   }
   function seedIfEmpty() {
-    const users = listEntities(Config_.SHEETS.USERS);
-    if (users.length) return;
-    const seedUsers = [
+    var seedUsers = [
       { user_id: 'U-ADMIN', username: 'trial', name: 'Admin Trial', id_badge: 'trial', crew: 'A', role: 'ADMIN', area_pic: ['FSF', 'FCF', 'GH'], password: 'trial', must_change_password: false, active: true },
       { user_id: 'U-SUP', username: 'trial.sup', name: 'Rian Kusuma', id_badge: 'trial.sup', crew: 'A', role: 'SUPERVISOR', area_pic: ['FSF', 'FCF', 'GH'], password: 'trial', must_change_password: false, active: true },
       { user_id: 'U-MNT', username: 'trial.maint', name: 'Budi Santoso', id_badge: 'trial.maint', crew: 'B', role: 'MAINTENANCE', area_pic: [], password: 'trial', must_change_password: false, active: true },
@@ -126,13 +152,19 @@ var Db_ = (function () {
       { user_id: 'U-FO-879', username: '10700879', name: 'Syamsul Bahri', id_badge: '10700879', crew: 'C', role: 'FO', area_pic: ['FCF'], password: 'trial', must_change_password: false, active: true },
       { user_id: 'U-FO-801', username: '10700801', name: 'Dimas Rafi Ainnurreza', id_badge: '10700801', crew: 'C', role: 'FO', area_pic: ['FSF'], password: 'trial', must_change_password: false, active: true },
     ];
-    const db = { users: seedUsers, reports: [], findings: [], tickets: [], shutdown: [], draft_versions: {}, settings: {} };
-    saveDb(db);
+    // Idempoten: tambahkan akun yang belum ada saja (aman dijalankan berulang).
+    var existing = listEntities(Config_.SHEETS.USERS);
+    var have = {};
+    existing.forEach(function (u) { have[String(u.username).toLowerCase()] = true; });
+    var missing = seedUsers.filter(function (u) { return !have[String(u.username).toLowerCase()]; });
+    if (!missing.length) return;
+    Db_.withDb(function (db) { db.users = (db.users || []).concat(missing); });
   }
   return {
     initSheets: initSheets,
     loadDb: loadDb,
     saveDb: saveDb,
+    read: read,
     withDb: withDb,
     audit: audit,
     seedIfEmpty: seedIfEmpty,

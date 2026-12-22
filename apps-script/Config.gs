@@ -1,6 +1,7 @@
 var Config_ = (function () {
   const TZ = 'Asia/Makassar';
-  const SESSION_TTL_SEC = 60 * 60 * 12;
+  // CacheService maksimum 21600 detik (6 jam) — jangan lebih.
+  const SESSION_TTL_SEC = 21600;
   const SHEETS = {
     META: 'Meta',
     USERS: 'Users',
