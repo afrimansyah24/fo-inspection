@@ -17,3 +17,10 @@ design/
 stitch_fo_inspection_app_design.zip
 *.jpeg
 *.jpg
+
+# file swap / sementara editor
+*.swp
+*.swo
+.*.swp
+*.kate-swp
+~*
