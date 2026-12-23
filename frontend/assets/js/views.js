@@ -358,6 +358,8 @@
   App.views.settings = async (params) => {
     const u = App.state.user; const admin = u.role === 'ADMIN';
     if (params && params.pw) settingsTab = 'profile';
+    if (params && params.tab) settingsTab = params.tab;
+    if (!admin && (settingsTab === 'users' || settingsTab === 'templates')) settingsTab = 'profile';
     const tabs = [`<button class="${settingsTab === 'profile' ? 'active' : ''}" data-st="profile">Profil &amp; Password</button>`];
     if (admin) tabs.push(`<button class="${settingsTab === 'users' ? 'active' : ''}" data-st="users">Kelola FO &amp; Crew</button>`, `<button class="${settingsTab === 'templates' ? 'active' : ''}" data-st="templates">Template Form</button>`);
     let body = '';

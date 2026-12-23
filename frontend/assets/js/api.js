@@ -91,6 +91,17 @@
     },
     dashboard: { summary: () => call('dashboard.summary', {}) },
     auth: { changePassword: (p) => call('auth.changePassword', p) },
+    logsheet: {
+      areasList: () => call('logsheet.areas.list', {}),
+      areasCreate: (p) => call('logsheet.areas.create', p),
+      areasUpdate: (p) => call('logsheet.areas.update', p),
+      equipmentList: (p) => call('logsheet.equipment.list', p || {}),
+      equipmentGet: (id) => call('logsheet.equipment.get', { equipment_id: id }),
+      equipmentCreate: (p) => call('logsheet.equipment.create', p),
+      equipmentUpdate: (p) => call('logsheet.equipment.update', p),
+      resolve: (qr) => call('logsheet.resolve', { qr_token: qr }),
+      seed: () => call('logsheet.seed', {}),
+    },
   };
 
   window.Api = Api;

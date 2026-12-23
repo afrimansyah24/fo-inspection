@@ -11,6 +11,8 @@ var Db_ = (function () {
     { key: 'findings', idField: 'finding_id', sheet: 'FINDINGS' },
     { key: 'tickets', idField: 'ticket_id', sheet: 'TICKETS' },
     { key: 'shutdown', idField: 'shutdown_id', sheet: 'SHUTDOWN' },
+    { key: 'logsheet_areas', idField: 'area_id', sheet: 'LOGSHEET_AREAS' },
+    { key: 'logsheet_equipment', idField: 'equipment_id', sheet: 'LOGSHEET_EQUIPMENT' },
   ];
 
   function ss() { return SpreadsheetApp.openById(Config_.spreadsheetId()); }
@@ -144,7 +146,8 @@ var Db_ = (function () {
   }
   function seedIfEmpty() {
     var seedUsers = [
-      { user_id: 'U-ADMIN', username: 'trial', name: 'Admin Trial', id_badge: 'trial', crew: 'A', role: 'ADMIN', area_pic: ['FSF', 'FCF', 'GH'], password: 'trial', must_change_password: false, active: true },
+      { user_id: 'U-ADMIN', username: 'admin', name: 'Site Admin', id_badge: 'admin', crew: 'A', role: 'ADMIN', area_pic: [], password: 'trial', must_change_password: false, active: true },
+      { user_id: 'U-ADMIN-TR', username: 'trial', name: 'Admin Trial', id_badge: 'trial', crew: 'A', role: 'ADMIN', area_pic: ['FSF', 'FCF', 'GH'], password: 'trial', must_change_password: false, active: true },
       { user_id: 'U-SUP', username: 'trial.sup', name: 'Rian Kusuma', id_badge: 'trial.sup', crew: 'A', role: 'SUPERVISOR', area_pic: ['FSF', 'FCF', 'GH'], password: 'trial', must_change_password: false, active: true },
       { user_id: 'U-MNT', username: 'trial.maint', name: 'Budi Santoso', id_badge: 'trial.maint', crew: 'B', role: 'MAINTENANCE', area_pic: [], password: 'trial', must_change_password: false, active: true },
       { user_id: 'U-FO-300', username: '10700300', name: 'Andi Pratama', id_badge: '10700300', crew: 'A', role: 'FO', area_pic: ['FSF', 'FCF'], password: 'trial', must_change_password: false, active: true },
@@ -158,7 +161,15 @@ var Db_ = (function () {
     existing.forEach(function (u) { have[String(u.username).toLowerCase()] = true; });
     var missing = seedUsers.filter(function (u) { return !have[String(u.username).toLowerCase()]; });
     if (!missing.length) return;
-    Db_.withDb(function (db) { db.users = (db.users || []).concat(missing); });
+    Db_.withDb(function (db) {
+      db.users = (db.users || []).concat(missing);
+      if (typeof Logsheet_ !== 'undefined') Logsheet_.seedDefaults(db);
+    });
+  }
+  function seedLogsheetDefaults() {
+    Db_.withDb(function (db) {
+      if (typeof Logsheet_ !== 'undefined') Logsheet_.seedDefaults(db);
+    });
   }
   return {
     initSheets: initSheets,
@@ -168,6 +179,7 @@ var Db_ = (function () {
     withDb: withDb,
     audit: audit,
     seedIfEmpty: seedIfEmpty,
+    seedLogsheetDefaults: seedLogsheetDefaults,
     deleteEntity: deleteEntity,
   };
 })();

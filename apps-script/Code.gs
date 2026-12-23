@@ -33,6 +33,7 @@ function setupDatabase() {
   PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', id);
   Db_.initSheets(ss);
   Db_.seedIfEmpty();
+  Db_.seedLogsheetDefaults();
   Logger.log('Spreadsheet ID: ' + id);
   Logger.log('Setelah deploy Web App, salin URL /exec ke frontend/assets/js/config.js → API_URL');
 }

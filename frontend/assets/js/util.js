@@ -157,15 +157,26 @@
 
   // param index for quick lookup: key -> {area, group, leaf, section}
   const idxCache = {};
-  U.paramIndex = (area) => {
-    if (idxCache[area]) return idxCache[area];
-    const tpl = window.FO_TEMPLATES && window.FO_TEMPLATES[area]; const idx = {};
+  U.reportTemplate = (report) => {
+    const snap = report && report.template_snapshot;
+    if (snap && snap.template) return snap.template;
+    const area = report && report.area;
+    return (window.FO_TEMPLATES && area && window.FO_TEMPLATES[area]) || null;
+  };
+  U.paramIndex = (areaOrReport) => {
+    const report = areaOrReport && areaOrReport.report_id ? areaOrReport : null;
+    const area = report ? report.area : areaOrReport;
+    const cacheKey = report ? report.report_id : area;
+    if (idxCache[cacheKey]) return idxCache[cacheKey];
+    const tpl = report ? U.reportTemplate(report) : (window.FO_TEMPLATES && window.FO_TEMPLATES[area]);
+    const idx = {};
     if (tpl) for (const g of tpl.groups) for (const leaf of U.leavesOfGroup(g)) idx[leaf.id] = { area, group: g, leaf, section: g.section };
-    idxCache[area] = idx; return idx;
+    idxCache[cacheKey] = idx; return idx;
   };
-  U.paramLabelById = (area, id) => {
-    const p = U.paramIndex(area)[id]; if (!p) return id; return U.leafFullLabel(p.leaf);
+  U.paramLabelById = (areaOrReport, id) => {
+    const p = U.paramIndex(areaOrReport)[id]; if (!p) return id; return U.leafFullLabel(p.leaf);
   };
+  U.areaLabel = (code, name) => (name ? `${code} · ${name}` : (U.areaName[code] || code));
   U.defaultValue = (leaf) => leaf.inputType === 'checkbox' ? false : '';
 
   // ---------- misc ----------

@@ -88,7 +88,10 @@ Di editor Apps Script, pilih fungsi **`setupDatabase`** → **Run**.
 
 - Membuat Spreadsheet **FO Inspection DB**
 - Menulis `SPREADSHEET_ID` ke Script Properties
-- Mengisi akun trial awal (Admin, Supervisor, Maintenance, FO contoh)
+- Mengisi akun trial awal (Site Admin `admin`, Admin `trial`, Supervisor, Maintenance, FO contoh)
+- Membuat sheet **LogsheetAreas** / **LogsheetEquipment** dan area seed FSF / FCF / GH (token QR `FOI|area|LA-FSF`, dll.)
+
+Setelah deploy terbaru, jalankan sekali lagi **`setupDatabase`** atau panggil API **`logsheet.seed`** (login sebagai admin) bila spreadsheet lama belum punya data logsheet.
 
 Salin **Spreadsheet ID** dari log jika perlu backup manual.
 

@@ -1,7 +1,10 @@
 var ApiRouter_ = (function () {
   function nowIso() { return new Date().toISOString(); }
   function uid(p) { return p + '-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6).toUpperCase(); }
-  function slotKey(area, date, shift, type) { return area + '|' + date + '|' + shift + '|' + type; }
+  function slotKey(area, date, shift, type, equipmentId) {
+    var eq = equipmentId ? equipmentId : '_area_';
+    return area + '|' + eq + '|' + date + '|' + shift + '|' + type;
+  }
   function tickNum(prefix, list, idField) {
     var max = 0;
     list.forEach(function (x) {
@@ -39,6 +42,10 @@ var ApiRouter_ = (function () {
     'maintenance.get': true,
     'shutdown.list': true,
     'dashboard.summary': true,
+    'logsheet.areas.list': true,
+    'logsheet.equipment.list': true,
+    'logsheet.equipment.get': true,
+    'logsheet.resolve': true,
   };
   var PUBLIC = { 'auth.login': true };
 
@@ -80,7 +87,97 @@ var ApiRouter_ = (function () {
     return { user: Auth_.pubUser(u) };
   };
 
-  handlers['users.list'] = function (db) { return { users: db.users.map(Auth_.pubUser) }; };
+  handlers['users.list'] = function (db, u) {
+    Auth_.needRole(u, 'ADMIN');
+    return { users: db.users.map(Auth_.pubUser) };
+  };
+
+  handlers['logsheet.areas.list'] = function (db) {
+    var list = (db.logsheet_areas || []).slice().sort(function (a, b) {
+      return String(a.code || '').localeCompare(String(b.code || ''));
+    });
+    return { areas: list };
+  };
+  handlers['logsheet.areas.create'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    var code = String(p.code || '').trim().toUpperCase();
+    if (!code || code.length < 2) throw new Error('Kode area wajib (min. 2 karakter)');
+    if ((db.logsheet_areas || []).some(function (a) { return String(a.code).toUpperCase() === code; })) throw new Error('Kode area sudah dipakai');
+    var areaId = uid('LA');
+    var rec = {
+      area_id: areaId, code: code, name: String(p.name || code).trim(),
+      legacy_key: p.legacy_key || '', active: p.active !== false,
+      qr_token: Logsheet_.areaToken(areaId), created_at: nowIso(),
+    };
+    db.logsheet_areas = db.logsheet_areas || [];
+    db.logsheet_areas.push(rec);
+    Db_.audit('logsheet.areas.create', cur.name, 'logsheet_area', areaId, code);
+    return { area: rec };
+  };
+  handlers['logsheet.areas.update'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    var a = (db.logsheet_areas || []).find(function (x) { return x.area_id === p.area_id; });
+    if (!a) throw new Error('Area tidak ditemukan');
+    if (p.name !== undefined) a.name = String(p.name).trim();
+    if (p.code !== undefined) a.code = String(p.code).trim().toUpperCase();
+    if (p.legacy_key !== undefined) a.legacy_key = p.legacy_key || '';
+    if (p.active !== undefined) a.active = !!p.active;
+    a.updated_at = nowIso();
+    Db_.audit('logsheet.areas.update', cur.name, 'logsheet_area', a.area_id, '');
+    return { area: a };
+  };
+  handlers['logsheet.equipment.list'] = function (db, u, p) {
+    p = p || {};
+    var list = (db.logsheet_equipment || []).slice();
+    if (p.area_id) list = list.filter(function (e) { return e.area_id === p.area_id; });
+    list.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+    return { equipment: list };
+  };
+  handlers['logsheet.equipment.get'] = function (db, u, p) {
+    var eq = (db.logsheet_equipment || []).find(function (e) { return e.equipment_id === p.equipment_id; });
+    if (!eq) throw new Error('Equipment tidak ditemukan');
+    var area = (db.logsheet_areas || []).find(function (a) { return a.area_id === eq.area_id; });
+    return { equipment: eq, area: area || null };
+  };
+  handlers['logsheet.equipment.create'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    if (!p.area_id) throw new Error('area_id wajib');
+    var ar = (db.logsheet_areas || []).find(function (a) { return a.area_id === p.area_id; });
+    if (!ar) throw new Error('Area tidak ditemukan');
+    if (!String(p.name || '').trim()) throw new Error('Nama equipment wajib');
+    var eqId = uid('LE');
+    var rec = {
+      equipment_id: eqId, area_id: p.area_id, name: String(p.name).trim(),
+      section_code: String(p.section_code || '').trim(), sort: Number(p.sort) || 0,
+      active: p.active !== false, parameters: p.parameters || [],
+      qr_token: Logsheet_.eqToken(eqId), created_at: nowIso(),
+    };
+    db.logsheet_equipment = db.logsheet_equipment || [];
+    db.logsheet_equipment.push(rec);
+    Db_.audit('logsheet.equipment.create', cur.name, 'logsheet_eq', eqId, rec.name);
+    return { equipment: rec };
+  };
+  handlers['logsheet.equipment.update'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    var eq = (db.logsheet_equipment || []).find(function (e) { return e.equipment_id === p.equipment_id; });
+    if (!eq) throw new Error('Equipment tidak ditemukan');
+    if (p.name !== undefined) eq.name = String(p.name).trim();
+    if (p.section_code !== undefined) eq.section_code = String(p.section_code).trim();
+    if (p.sort !== undefined) eq.sort = Number(p.sort) || 0;
+    if (p.active !== undefined) eq.active = !!p.active;
+    if (p.parameters) eq.parameters = p.parameters;
+    eq.updated_at = nowIso();
+    Db_.audit('logsheet.equipment.update', cur.name, 'logsheet_eq', eq.equipment_id, '');
+    return { equipment: eq };
+  };
+  handlers['logsheet.resolve'] = function (db, u, p) {
+    return Logsheet_.resolve(db, p.qr_token || p.token || '');
+  };
+  handlers['logsheet.seed'] = function (db, cur) {
+    Auth_.needRole(cur, 'ADMIN');
+    Logsheet_.seedDefaults(db);
+    return { ok: true, areas: (db.logsheet_areas || []).length };
+  };
   handlers['users.create'] = function (db, u, p) {
     Auth_.needRole(u, 'ADMIN');
     if (db.users.some(function (x) { return String(x.username).toLowerCase() === String(p.username || '').toLowerCase(); })) throw new Error('Username / ID badge sudah dipakai');
@@ -108,6 +205,7 @@ var ApiRouter_ = (function () {
 
   handlers['reports.slotInfo'] = function (db, u, p) {
     var list = db.reports.filter(function (r) { return r.area === p.area && r.report_date === p.date && r.shift === p.shift; });
+    if (p.equipment_id) list = list.filter(function (r) { return r.equipment_id === p.equipment_id; });
     var res = { awalSubmitted: null, akhirSubmitted: null, awalDraft: null, akhirDraft: null };
     list.forEach(function (r) {
       var meta = Object.assign({}, r, { mine: r.fo_user_id === u.user_id });
@@ -158,8 +256,52 @@ var ApiRouter_ = (function () {
     return { report: r };
   };
   handlers['reports.create'] = function (db, cur, p) {
-    if (cur.role === 'FO' && (cur.area_pic || []).indexOf(p.area) < 0) throw new Error('Anda bukan PIC untuk area ' + p.area);
-    var sk = slotKey(p.area, p.date, p.shift, p.inspection_type);
+    var eqId = p.equipment_id || null;
+    var areaCode = String(p.area || '').toUpperCase();
+    var tplSnap = null;
+    var eqName = '';
+    var logsheetAreaId = p.logsheet_area_id || null;
+    var qrRaw = String(p.qr_token || p.token || '').trim();
+    if (!eqId && qrRaw) {
+      var resolved = Logsheet_.resolve(db, qrRaw);
+      if (resolved.equipment_id) {
+        eqId = resolved.equipment_id;
+        tplSnap = resolved;
+        areaCode = String(resolved.area || areaCode || '').toUpperCase();
+        eqName = resolved.equipment_name || '';
+        logsheetAreaId = resolved.area_id || logsheetAreaId;
+      } else if (resolved.mode === 'legacy_area') {
+        areaCode = String(resolved.area || areaCode || '').toUpperCase();
+        logsheetAreaId = resolved.area_id || logsheetAreaId;
+        tplSnap = null;
+        p.legacy_scan = true;
+      } else if (resolved.template) {
+        areaCode = String(resolved.area || areaCode || '').toUpperCase();
+        logsheetAreaId = resolved.area_id || logsheetAreaId;
+        tplSnap = resolved;
+        eqName = resolved.equipment_name || '';
+      }
+    }
+    if (eqId) {
+      tplSnap = Logsheet_.templateForEquipment(db, eqId);
+      if (!tplSnap) throw new Error('Equipment logsheet tidak ditemukan atau nonaktif');
+      areaCode = tplSnap.area || areaCode;
+      eqName = tplSnap.equipment_name || (tplSnap.equipment && tplSnap.equipment.name) || p.equipment_name || '';
+      logsheetAreaId = tplSnap.area_id || logsheetAreaId;
+    } else if (p.template_snapshot && p.template_snapshot.template) {
+      tplSnap = p.template_snapshot;
+      areaCode = String(tplSnap.area || areaCode || '').toUpperCase();
+      eqName = tplSnap.equipment_name || '';
+      logsheetAreaId = tplSnap.area_id || logsheetAreaId;
+    } else if (p.legacy_scan && areaCode) {
+      tplSnap = null;
+      if (p.logsheet_area_id) logsheetAreaId = p.logsheet_area_id;
+    } else if (cur.role === 'FO') {
+      throw new Error('Pindai barcode area atau equipment sebelum memulai inspeksi');
+    }
+    if (!areaCode) throw new Error('Kode area wajib');
+    if (cur.role === 'FO' && (cur.area_pic || []).indexOf(areaCode) < 0) throw new Error('Anda bukan PIC untuk area ' + areaCode);
+    var sk = slotKey(areaCode, p.date, p.shift, p.inspection_type, eqId);
     var submitted = db.reports.find(function (r) { return r.slot_key === sk && r.status === 'SUBMITTED'; });
     if (submitted) throw new Error('Slot ini sudah terisi submitted oleh ' + submitted.fo_name);
     var draft = db.reports.find(function (x) { return x.slot_key === sk && x.status !== 'SUBMITTED'; });
@@ -168,13 +310,15 @@ var ApiRouter_ = (function () {
       return { report: draft };
     }
     var r = {
-      report_id: uid('RPT'), area: p.area, report_date: p.date, shift: p.shift, inspection_type: p.inspection_type,
+      report_id: uid('RPT'), area: areaCode, report_date: p.date, shift: p.shift, inspection_type: p.inspection_type,
       slot_key: sk, status: 'DRAFT', fo_user_id: cur.user_id, fo_name: cur.name, fo_badge: cur.id_badge, fo_crew: cur.crew,
+      equipment_id: eqId, equipment_name: eqName, logsheet_area_id: logsheetAreaId,
+      template_snapshot: tplSnap,
       values: p.values || {}, notes: p.notes || {}, note_bottom: p.note_bottom || '', version: 0,
       created_at: nowIso(), updated_at: nowIso(), submitted_at: null, findings: [],
     };
     db.reports.push(r);
-    Db_.audit('reports.create', cur.name, 'report', r.report_id, '');
+    Db_.audit('reports.create', cur.name, 'report', r.report_id, eqId || areaCode);
     return { report: r };
   };
   handlers['reports.submit'] = function (db, cur, p) {

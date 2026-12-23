@@ -1,0 +1,174 @@
+/**
+ * Master logsheet: area → equipment → parameters + QR token helpers.
+ */
+var Logsheet_ = (function () {
+  var QR_PREFIX = 'FOI';
+
+  function areaToken(areaId) { return QR_PREFIX + '|area|' + areaId; }
+  function eqToken(equipmentId) { return QR_PREFIX + '|eq|' + equipmentId; }
+
+  function parseQr(raw) {
+    var s = String(raw || '').trim();
+    if (!s) throw new Error('Kode QR kosong');
+    if (s.indexOf(QR_PREFIX + '|') === 0) {
+      var parts = s.split('|');
+      if (parts.length < 3) throw new Error('Format QR tidak dikenal');
+      return { kind: parts[1], id: parts[2], token: s };
+    }
+    throw new Error('Format QR tidak dikenal. Harus diawali ' + QR_PREFIX + '|');
+  }
+
+  function legacyAreaCode(db, areaRec) {
+    if (areaRec.legacy_key) return areaRec.legacy_key;
+    var code = String(areaRec.code || '').toUpperCase();
+    if (['FSF', 'FCF', 'GH'].indexOf(code) >= 0) return code;
+    return null;
+  }
+
+  function equipTemplate_(db, areaRec, eq) {
+    var params = (eq.parameters || []).slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+    var rows = params.map(function (p) {
+      return {
+        id: p.param_id,
+        kind: 'row',
+        item: p.item || '',
+        sub: p.sub || '',
+        unit: p.unit || '',
+        note: p.note || '',
+        inputType: p.inputType || 'text',
+        options: p.options || [],
+        highlight: !!p.highlight,
+        boxes: p.boxes || [],
+      };
+    });
+    var sec = eq.section_code || '1';
+    return {
+      mode: 'equipment',
+      area: legacyAreaCode(db, areaRec) || String(areaRec.code || '').toUpperCase(),
+      area_id: areaRec.area_id,
+      equipment_id: eq.equipment_id,
+      equipment_name: eq.name,
+      template: {
+        area: areaRec.code,
+        name: areaRec.name,
+        pdf: null,
+        pages: [{ n: 1, w: 595.32, h: 841.92 }],
+        sections: [{ no: sec, code: eq.section_code || '', title: eq.name, page: 1, y: 800 }],
+        groups: [{
+          id: eq.equipment_id,
+          section: sec,
+          sectionCode: eq.section_code || '',
+          no: '',
+          equipment: eq.name,
+          page: 1,
+          rows: rows,
+        }],
+      },
+    };
+  }
+
+  function resolve(db, qrRaw) {
+    var parsed = parseQr(qrRaw);
+    if (parsed.kind === 'area') {
+      var area = (db.logsheet_areas || []).find(function (a) { return a.area_id === parsed.id && a.active !== false; });
+      if (!area) throw new Error('Area logsheet tidak ditemukan');
+      var leg = legacyAreaCode(db, area);
+      if (leg) {
+        return {
+          mode: 'legacy_area',
+          area: leg,
+          area_id: area.area_id,
+          equipment_id: null,
+          equipment_name: null,
+          legacy_key: leg,
+          template: null,
+        };
+      }
+      var equip = (db.logsheet_equipment || []).filter(function (e) {
+        return e.area_id === area.area_id && e.active !== false;
+      });
+      if (!equip.length) throw new Error('Belum ada equipment di area ini. Hubungi admin.');
+      var groups = [];
+      equip.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+      var sections = [];
+      equip.forEach(function (eq, i) {
+        var t = equipTemplate_(db, area, eq);
+        groups = groups.concat(t.template.groups);
+        sections.push(t.template.sections[0]);
+      });
+      return {
+        mode: 'area_composite',
+        area: String(area.code || '').toUpperCase(),
+        area_id: area.area_id,
+        equipment_id: null,
+        equipment_name: null,
+        template: {
+          area: area.code,
+          name: area.name,
+          pdf: null,
+          pages: [{ n: 1, w: 595.32, h: 841.92 }],
+          sections: sections,
+          groups: groups,
+        },
+      };
+    }
+    if (parsed.kind === 'eq') {
+      var eq = (db.logsheet_equipment || []).find(function (e) { return e.equipment_id === parsed.id && e.active !== false; });
+      if (!eq) throw new Error('Equipment tidak ditemukan');
+      var ar = (db.logsheet_areas || []).find(function (a) { return a.area_id === eq.area_id; });
+      if (!ar || ar.active === false) throw new Error('Area induk tidak aktif');
+      return equipTemplate_(db, ar, eq);
+    }
+    throw new Error('Tipe QR tidak dikenal: ' + parsed.kind);
+  }
+
+  function templateForEquipment(db, equipmentId) {
+    var eq = (db.logsheet_equipment || []).find(function (e) {
+      return e.equipment_id === equipmentId && e.active !== false;
+    });
+    if (!eq) return null;
+    var ar = (db.logsheet_areas || []).find(function (a) {
+      return a.area_id === eq.area_id && a.active !== false;
+    });
+    if (!ar) return null;
+    var t = equipTemplate_(db, ar, eq);
+    return {
+      area: t.area,
+      area_id: t.area_id,
+      equipment_id: t.equipment_id,
+      equipment_name: t.equipment_name,
+      equipment: eq,
+      area_rec: ar,
+      template: t.template,
+      mode: 'equipment',
+    };
+  }
+
+  function seedDefaults(db) {
+    db.logsheet_areas = db.logsheet_areas || [];
+    db.logsheet_equipment = db.logsheet_equipment || [];
+    var defs = [
+      { area_id: 'LA-FSF', code: 'FSF', name: 'Flash Smelting Furnace', legacy_key: 'FSF' },
+      { area_id: 'LA-FCF', code: 'FCF', name: 'Flash Converting Furnace', legacy_key: 'FCF' },
+      { area_id: 'LA-GH', code: 'GH', name: 'Gas Handling & Acid Plant', legacy_key: 'GH' },
+    ];
+    defs.forEach(function (d) {
+      if (db.logsheet_areas.some(function (a) { return a.area_id === d.area_id; })) return;
+      db.logsheet_areas.push(Object.assign({
+        active: true,
+        qr_token: areaToken(d.area_id),
+        created_at: new Date().toISOString(),
+      }, d));
+    });
+  }
+
+  return {
+    areaToken: areaToken,
+    eqToken: eqToken,
+    parseQr: parseQr,
+    resolve: resolve,
+    seedDefaults: seedDefaults,
+    legacyAreaCode: legacyAreaCode,
+    templateForEquipment: templateForEquipment,
+  };
+})();

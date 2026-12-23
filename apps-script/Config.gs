@@ -11,6 +11,8 @@ var Config_ = (function () {
     TICKETS: 'Tickets',
     SHUTDOWN: 'Shutdown',
     AUDIT: 'Audit',
+    LOGSHEET_AREAS: 'LogsheetAreas',
+    LOGSHEET_EQUIPMENT: 'LogsheetEquipment',
   };
   function spreadsheetId() {
     const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');

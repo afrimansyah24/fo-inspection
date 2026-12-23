@@ -23,6 +23,17 @@
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
   ];
 
+  App.navForRole = (u) => {
+    const items = App.nav.slice();
+    if (u && u.role === 'ADMIN') {
+      const i = items.findIndex((n) => n.route === 'settings');
+      items.splice(i >= 0 ? i : items.length, 0, { route: 'logsheet', label: 'Kelola Logsheet', icon: 'list' });
+    }
+    return items;
+  };
+
+  App.isAdmin = () => App.state.user && App.state.user.role === 'ADMIN';
+
   // ---------- routing ----------
   App.parseHash = () => {
     const raw = (location.hash || '#/dashboard').replace(/^#\/?/, '');
@@ -48,7 +59,7 @@
     const c = App.counts(); const u = App.state.user;
     return `<aside class="sidebar glass" style="background:rgba(255,255,255,.66)">
       <div class="brand"><img src="assets/img/logo-amman.svg" alt="Amman"><div><b>AMMAN</b><span>FO Inspection</span></div></div>
-      ${App.nav.map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span>${n.countKey && c[n.countKey] ? `<span class="count ${n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : ''}">${c[n.countKey]}</span>` : ''}</button>`).join('')}
+      ${App.navForRole(u).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span>${n.countKey && c[n.countKey] ? `<span class="count ${n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : ''}">${c[n.countKey]}</span>` : ''}</button>`).join('')}
       <div class="nav-spacer"></div>
       ${userBlock(u)}
       <div class="flex items-center justify-between small muted" style="padding:6px 8px 0"><span>Double Flash Smelter</span><span style="color:var(--done);font-weight:700">● Online</span></div>
@@ -70,7 +81,7 @@
   };
   function openDrawer() {
     const d = $('#drawer'); d.innerHTML = `<div class="brand"><img src="assets/img/logo-amman.svg" alt="Amman"><div><b>AMMAN</b><span>FO Inspection</span></div></div>
-      ${App.nav.map((n) => `<button class="nav-item" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span></button>`).join('')}
+      ${App.navForRole(App.state.user).map((n) => `<button class="nav-item" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span></button>`).join('')}
       <div class="nav-spacer"></div>${userBlock(App.state.user)}
       <button class="btn btn-ghost mt-8" data-act="logout">${icon('logout')} Keluar</button>`;
     d.classList.add('open'); $('#scrim').classList.add('open');
@@ -117,8 +128,8 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
         </form>
-        <div class="demo-hint">Akun trial: <b class="mono">trial</b> / <b class="mono">trial</b> (Admin) · <b class="mono">10700300</b> / <b class="mono">trial</b> (FO) · <b class="mono">trial.maint</b> / <b class="mono">trial</b> (Maintenance)</div>
-        <div class="flex justify-between small muted mt-16"><span>Wajib ganti password saat login pertama.</span><span class="mono">v1.1 · PWA Ready</span></div>
+        <div class="demo-hint">Akun trial: <b class="mono">admin</b> / <b class="mono">trial</b> (Site Admin) · <b class="mono">trial</b> / <b class="mono">trial</b> (Admin operasi) · <b class="mono">10700300</b> / <b class="mono">trial</b> (FO) · <b class="mono">trial.maint</b> / <b class="mono">trial</b> (Maintenance)</div>
+        <div class="flex justify-between small muted mt-16"><span>Wajib ganti password saat login pertama.</span><span class="mono">v1.3 · PWA Ready</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#login-form').onsubmit = async (e) => {
@@ -146,6 +157,11 @@
     const { route, sub, sub2, params } = App.parseHash();
     App.state.route = route; App.state.params = params; App.state.sub = sub; App.state.sub2 = sub2;
     if (route === 'login' || !App.state.user) { App.renderLogin(); return; }
+    if (route === 'logsheet' && !App.isAdmin()) {
+      U.toast('Hanya admin yang dapat kelola logsheet.', 'err');
+      App.go('#/dashboard');
+      return;
+    }
     // shell is mounted once
     if (!$('#main')) { App.mountShell(); }
     // refresh counts quietly
@@ -186,14 +202,17 @@
     const hour = new Date().getHours(); const greet = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 19 ? 'Selamat Sore' : 'Selamat Malam';
     const c = s.kpi; const shift = U.currentShift(); const today = U.todayStr();
     const st = c.statuses || {};
-    const areaCards = ['FSF', 'FCF', 'GH'].map((a) => {
-      const b = s.byArea[a] || { submitted: 0, draft: 0 }; const pic = App.picName(a);
-      const draft = (s.myDrafts || []).find((r) => r.area === a);
-      return `<div class="area-card ${draft ? 'active' : ''}" data-act="area" data-area="${a}">
+    const picAreas = (u.area_pic && u.area_pic.length) ? u.area_pic : ['FSF', 'FCF', 'GH'];
+    const areaCards = picAreas.map((a) => {
+      const b = s.byArea[a] || { submitted: 0, draft: 0 };
+      const drafts = (s.myDrafts || []).filter((r) => r.area === a);
+      const draft = drafts[0];
+      const draftBtns = drafts.slice(0, 3).map((d) => `<button class="btn btn-gold btn-sm" data-act="open-report" data-id="${esc(d.report_id)}">${esc(d.equipment_name || d.area)} · ${esc(U.typeLabel(d.inspection_type))}</button>`).join(' ');
+      return `<div class="area-card ${draft ? 'active' : ''}">
         <span class="area-ico">${a === 'GH' ? 'GH' : a}</span>
-        <div class="grow"><b style="font-family:var(--font-head);font-size:14px">${esc(U.areaName[a])}</b>
-          <div class="small muted">${b.submitted}/4 slot submitted · ${b.draft} draft · PIC: ${esc(pic || '—')}</div>
-          <div class="flex gap-8 mt-8">${draft ? `<span class="badge b-draft">Draft ${esc(U.typeLabel(draft.inspection_type))}</span><button class="btn btn-gold btn-sm" data-act="open-report" data-id="${esc(draft.report_id)}">Lanjutkan</button>` : b.submitted >= 4 ? '<span class="badge b-done">Lengkap</span>' : `<button class="btn btn-soft btn-sm" data-act="area" data-area="${a}">Isi Form ${a}</button>`}</div>
+        <div class="grow"><b style="font-family:var(--font-head);font-size:14px">${esc(U.areaName[a] || a)}</b>
+          <div class="small muted">${b.submitted}/4 slot submitted · ${b.draft} draft aktif</div>
+          <div class="flex gap-8 mt-8 wrap">${draft ? draftBtns : b.submitted >= 4 ? '<span class="badge b-done">Slot hari ini lengkap</span>' : `<span class="small muted">Pindai QR di lokasi untuk mulai inspeksi baru</span><button class="btn btn-soft btn-sm" data-nav="start">${icon('search', 14)} Scan QR</button>`}</div>
         </div></div>`;
     }).join('');
     const recent = (s.recent || []).map((t) => ticketMini(t)).join('') || '<div class="empty">Belum ada tiket maintenance.</div>';
@@ -204,7 +223,7 @@
     else tasks.push(`<div class="glass card" style="padding:12px"><b class="small">Belum ada draft aktif</b><div class="small muted">Mulai inspeksi ${U.curShiftLabel(shift)} — Awal atau Akhir Shift.</div></div>`);
     const roster = (s.roster || []).slice(0, 3);
     return `<div class="flex justify-between items-center wrap gap-12">
-        <div><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Double Flash Operation Report siap diisi. Nilai handover <b>${esc(shift === 'DAY' ? 'Night Akhir' : 'Day Akhir')}</b> sudah tersedia pada setiap parameter.</div></div>
+        <div><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Mulai inspeksi dengan <b>memindai barcode/QR</b> di area atau peralatan. Nilai handover <b>${esc(shift === 'DAY' ? 'Night Akhir' : 'Day Akhir')}</b> tampil di form setelah scan.</div></div>
         <div class="flex gap-8 items-center"><span class="badge b-soft">${icon('clock', 13)} ${esc(U.curShiftLabel(shift))} Shift · ${esc(U.SHIFT[shift].hours)}</span><button class="btn btn-gold" data-nav="start">${icon('plus')} Mulai Inspeksi</button></div>
       </div>
       <div class="glass card" style="display:grid;grid-template-columns:1.6fr 1fr;gap:18px;align-items:center">
@@ -221,7 +240,7 @@
         ${kpiCard('Item Shutdown', `${c.shutdown} Item`, `Rata-rata ${c.avgShutdownProgress}% progres`, 'power', 'purple')}
       </div>
       <div class="grid" style="grid-template-columns:1.7fr 1fr;gap:14px" id="dash-mid">
-        <div class="glass card"><div class="flex justify-between items-center"><div><div class="card-title">Status Area Double Flash</div><div class="small muted">Pilih area untuk melanjutkan draft atau mengisi form inspeksi.</div></div><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf', 14)} PDF</button></div>
+        <div class="glass card"><div class="flex justify-between items-center"><div><div class="card-title">Status Area PIC Anda</div><div class="small muted">Lanjutkan draft yang ada, atau buka <b>Mulai Inspeksi</b> untuk scan QR.</div></div><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf', 14)} PDF</button></div>
           <div class="flex gap-12 mt-12" style="flex-direction:column">${areaCards}</div></div>
         <div class="glass card" style="background:var(--inverse);color:#EAF1FF;border-color:rgba(255,255,255,.12)">
           <div class="flex justify-between items-center"><b style="font-family:var(--font-head)">Progres Maintenance</b><span class="small" style="color:#B9C7DB">Grup A / B / C</span></div>
@@ -261,7 +280,6 @@
 
   // dashboard actions
   App.afterRender.dashboard = () => {
-    $$('[data-act="area"]').forEach((el) => el.addEventListener('click', (e) => { e.stopPropagation(); App.go(App.routeHash('start', '', { area: el.dataset.area })); }));
     $$('[data-act="open-report"]').forEach((el) => el.addEventListener('click', (e) => { e.stopPropagation(); App.openReport(el.dataset.id); }));
     $$('[data-act="open-ticket"]').forEach((el) => el.addEventListener('click', () => App.go('#/ticket/' + el.dataset.id)));
   };
@@ -275,60 +293,201 @@
     } catch (e) { U.toast(e.message, 'err'); }
   };
 
-  // ---------- start inspection ----------
+  // ---------- start inspection (scan QR) ----------
   App.views.start = async (params) => {
-    const u = App.state.user;
-    const areas = (u.area_pic && u.area_pic.length ? u.area_pic : ['FSF', 'FCF', 'GH']).filter((a) => window.FO_TEMPLATES[a]);
-    const st = App.state.start || (App.state.start = { area: (params && params.area) || areas[0], date: U.todayStr(), shift: U.currentShift(), type: 'AWAL' });
-    if (params && params.area) st.area = params.area;
-    const slot = await Api.reports.slotInfo({ area: st.area, date: st.date, shift: st.shift }).catch(() => null);
-    const prev = await Api.reports.prevRef({ area: st.area, date: st.date, shift: st.shift }).catch(() => null);
+    const st = App.state.start || (App.state.start = {
+      date: U.todayStr(),
+      shift: U.currentShift(),
+      type: 'AWAL',
+      tokenInput: '',
+      resolved: null,
+      err: '',
+      slot: null,
+      prev: null,
+    });
+    if (params && params.qr) st.tokenInput = FOScan.normalize(params.qr);
+    const hashQr = FOScan.qrFromHash && FOScan.qrFromHash();
+    if (hashQr && !st.resolved && !st._hashApplied) {
+      st.tokenInput = hashQr;
+      st._hashApplied = true;
+    }
+
+    if (st.tokenInput && !st.resolved && !st._resolving) {
+      st._resolving = true;
+      st.err = '';
+      try {
+        st.resolved = await Api.logsheet.resolve(st.tokenInput);
+      } catch (e) {
+        st.resolved = null;
+        st.err = e.message || 'QR tidak dikenali';
+      }
+      st._resolving = false;
+    }
+
+    const target = st.resolved;
+    let slot = null;
+    let prev = null;
+    if (target && target.area) {
+      const slotPayload = { area: target.area, date: st.date, shift: st.shift };
+      if (target.equipment_id) slotPayload.equipment_id = target.equipment_id;
+      slot = await Api.reports.slotInfo(slotPayload).catch(() => null);
+      prev = await Api.reports.prevRef(slotPayload).catch(() => null);
+      st.slot = slot;
+      st.prev = prev;
+    }
+
+    const scanHint = FOScan.supported()
+      ? 'Arahkan kamera ke QR di label area atau peralatan.'
+      : 'Browser ini tidak mendukung pemindaian kamera otomatis. Tempel token QR di bawah (format FOI|area|… atau FOI|eq|…).';
+    const targetLabel = target
+      ? (target.equipment_name
+        ? `${U.areaLabel(target.area, target.template && target.template.name)} · ${target.equipment_name}`
+        : U.areaLabel(target.area, (target.template && target.template.name) || (target.area_rec && target.area_rec.name)))
+      : 'Belum ada lokasi terpilih';
+
     const curSlot = slot ? (st.type === 'AWAL' ? { sub: slot.awalSubmitted, draft: slot.awalDraft } : { sub: slot.akhirSubmitted, draft: slot.akhirDraft }) : { sub: null, draft: null };
     const others = st.type === 'AWAL' ? slot && slot.akhirSubmitted : slot && slot.awalSubmitted;
     const refLabel = prev && prev.ref ? prev.ref.label : (st.shift === 'DAY' ? 'Night Akhir' : 'Day Akhir');
-    const refWho = prev && prev.reports && prev.reports.length ? prev.reports.map((r) => `${r.fo_name} · ${U.typeLabel(r.inspection_type)} ${U.curShiftLabel(r.shift)}`).join(', ') : 'Belum ada laporan submitted pada shift sebelumnya';
+    const refWho = prev && prev.reports && prev.reports.length
+      ? prev.reports.map((r) => `${r.fo_name} · ${U.typeLabel(r.inspection_type)} ${U.curShiftLabel(r.shift)}`).join(', ')
+      : 'Belum ada laporan submitted pada shift sebelumnya';
     const refDate = prev && prev.ref ? prev.ref.date : U.todayStr();
-    let actionHtml = '';
-    if (curSlot.sub) actionHtml = `<div class="badge b-done">✓ Sudah submitted oleh ${esc(curSlot.sub.fo_name)}</div><div class="flex gap-8 mt-12"><button class="btn btn-soft" data-act="view-report" data-id="${esc(curSlot.sub.report_id)}">${icon('file')} Lihat Laporan</button><button class="btn btn-gold" data-act="download-one" data-id="${esc(curSlot.sub.report_id)}">${icon('pdf')} Download PDF</button></div>`;
-    else if (curSlot.draft) {
-      const mine = curSlot.draft.mine;
-      actionHtml = `<div class="badge b-draft">Draft milik ${esc(curSlot.draft.fo_name)} · terakhir ${esc(U.fmtDateTime(curSlot.draft.updated_at))}</div><div class="flex gap-8 mt-12 wrap"><button class="btn btn-gold" data-act="resume" data-id="${esc(curSlot.draft.report_id)}">${icon('chevron')} Lanjutkan Draft</button>${mine ? `<button class="btn btn-ghost" data-act="delete-draft" data-id="${esc(curSlot.draft.report_id)}">${icon('trash')} Hapus Draft</button>` : ''}</div>`;
-    } else actionHtml = `<button class="btn btn-gold" data-act="begin">${icon('plus')} Mulai Inspeksi ${esc(U.typeLabel(st.type))}</button>`;
+
+    let actionHtml = '<div class="small muted">Pindai atau masukkan token QR, lalu pilih shift dan jenis inspeksi.</div>';
+    if (target) {
+      if (curSlot.sub) {
+        actionHtml = `<div class="badge b-done">✓ Sudah submitted oleh ${esc(curSlot.sub.fo_name)}</div><div class="flex gap-8 mt-12 wrap"><button class="btn btn-soft" data-act="view-report" data-id="${esc(curSlot.sub.report_id)}">${icon('file')} Lihat Laporan</button><button class="btn btn-gold" data-act="download-one" data-id="${esc(curSlot.sub.report_id)}">${icon('pdf')} Download PDF</button></div>`;
+      } else if (curSlot.draft) {
+        const mine = curSlot.draft.mine;
+        actionHtml = `<div class="badge b-draft">Draft milik ${esc(curSlot.draft.fo_name)} · terakhir ${esc(U.fmtDateTime(curSlot.draft.updated_at))}</div><div class="flex gap-8 mt-12 wrap"><button class="btn btn-gold" data-act="resume" data-id="${esc(curSlot.draft.report_id)}">${icon('chevron')} Lanjutkan Draft</button>${mine ? `<button class="btn btn-ghost" data-act="delete-draft" data-id="${esc(curSlot.draft.report_id)}">${icon('trash')} Hapus Draft</button>` : ''}</div>`;
+      } else {
+        actionHtml = `<button class="btn btn-gold" data-act="begin">${icon('plus')} Mulai Inspeksi ${esc(U.typeLabel(st.type))}</button>`;
+      }
+    }
+
     const seg = (name, opts, cur) => `<div class="seg" role="tablist">${opts.map((o) => `<button class="${o.v === cur ? 'active' : ''}" data-set="${name}" data-v="${o.v}">${o.l}</button>`).join('')}</div>`;
-    return `<div><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Pilih area, shift, jenis inspeksi, dan tanggal kerja. Inspeksi dilakukan 2× per shift: Awal Shift dan Akhir Shift.</div></div>
-      <div class="glass card">
-        <div class="card-title">Pilih Area Smelter</div>
-        <div class="grid g-3 mt-12">${areas.map((a) => `<div class="area-card ${st.area === a ? 'active' : ''}" data-set="area" data-v="${a}"><span class="area-ico">${a === 'GH' ? 'GH' : a}</span><div><b style="font-family:var(--font-head);font-size:14px">${esc(U.areaName[a])}</b><div class="small muted">${T.count(a)} parameter · format ${T.paper(a)}</div></div></div>`).join('')}</div>
-      </div>
+
+    return `<div><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Wajib <b>memindai barcode/QR</b> di area atau peralatan sebelum membuka form. Inspeksi 2× per shift: Awal dan Akhir.</div></div>
       <div class="grid g-2">
-        <div class="glass card"><div class="card-title">Shift</div><div class="mt-12">${seg('shift', [{ v: 'DAY', l: '☀ Day Shift · ' + U.SHIFT.DAY.hours }, { v: 'NIGHT', l: '☾ Night Shift · ' + U.SHIFT.NIGHT.hours }], st.shift)}</div>
-          <div class="card-title mt-16">Jenis Inspeksi</div><div class="mt-12">${seg('type', [{ v: 'AWAL', l: 'Awal Shift' }, { v: 'AKHIR', l: 'Akhir Shift' }], st.type)}</div></div>
-        <div class="glass card"><div class="card-title">Tanggal Kerja</div><input class="input mt-12" type="date" id="st-date" value="${esc(st.date)}" style="max-width:220px">
-          <div class="small muted mt-8">Inspeksi Night shift setelah jam 00:00 tetap dihitung pada tanggal kerja malam sebelumnya bila dipilih manual.</div></div>
+        <div class="glass card">
+          <div class="card-title">1. Pindai QR</div>
+          <p class="small muted mt-8">${esc(scanHint)}</p>
+          <div id="scan-video-wrap" class="mt-12" style="display:${FOScan.supported() ? 'block' : 'none'};max-width:100%;border-radius:12px;overflow:hidden;background:#000">
+            <video id="scan-video" playsinline muted style="width:100%;max-height:220px;object-fit:cover"></video>
+          </div>
+          <div class="flex gap-8 mt-12 wrap">
+            ${FOScan.supported() ? `<button type="button" class="btn btn-soft" id="scan-start">${icon('search')} Buka Kamera</button><button type="button" class="btn btn-ghost" id="scan-stop">Stop</button>` : ''}
+          </div>
+          <div class="field mt-16"><label for="st-token">Token QR (manual)</label>
+            <input id="st-token" class="input mono" placeholder="FOI|eq|LE-…" value="${esc(st.tokenInput)}" autocomplete="off"></div>
+          <button type="button" class="btn btn-gold btn-block mt-8" id="st-resolve">${icon('check')} Verifikasi QR</button>
+          ${st.err ? `<div class="small mt-8" style="color:var(--danger);font-weight:700">${esc(st.err)}</div>` : ''}
+          ${target ? `<div class="glass card mt-12" style="padding:12px;box-shadow:none;background:var(--surface-2)"><div class="small muted">Lokasi terpilih</div><b style="font-family:var(--font-head)">${esc(targetLabel)}</b>${target.mode ? `<div class="small muted mt-4">Mode: ${esc(target.mode)}</div>` : ''}${st.tokenInput ? `<div class="mono small mt-4" style="word-break:break-all">${esc(st.tokenInput)}</div>` : ''}</div>` : ''}
+        </div>
+        <div class="glass card">
+          <div class="card-title">2. Sesi kerja</div>
+          <div class="mt-12">${seg('shift', [{ v: 'DAY', l: '☀ Day · ' + U.SHIFT.DAY.hours }, { v: 'NIGHT', l: '☾ Night · ' + U.SHIFT.NIGHT.hours }], st.shift)}</div>
+          <div class="card-title mt-16">Jenis Inspeksi</div>
+          <div class="mt-12">${seg('type', [{ v: 'AWAL', l: 'Awal Shift' }, { v: 'AKHIR', l: 'Akhir Shift' }], st.type)}</div>
+          <div class="field mt-16"><label for="st-date">Tanggal Kerja</label>
+            <input class="input" type="date" id="st-date" value="${esc(st.date)}" style="max-width:220px"></div>
+        </div>
       </div>
-      <div class="grid g-2">
-        <div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${esc(U.typeLabel(st.type))} ${esc(U.curShiftLabel(st.shift))} · ${esc(U.fmtDate(st.date))}</div>
-          <div class="mt-8 small muted">${others ? `Slot pasangan sudah submitted oleh <b>${esc(others.fo_name)}</b>.` : 'Slot pasangan belum submitted.'}</div>
-          <div class="mt-12 flex wrap gap-8 items-center">${actionHtml}</div></div>
-        <div class="glass card" style="background:#E8F3FF;border-color:#CFE4FF;box-shadow:none"><div class="card-title">${icon('history', 15)} Riwayat ${esc(U.curShiftLabel(prev && prev.ref ? prev.ref.shift : st.shift))} ${st.shift === 'DAY' ? 'Akhir' : 'Akhir'} — ${esc(U.fmtDate(refDate))}</div>
-          <div class="small mt-8"><b>${esc(refLabel)}</b>: ${esc(refWho)}</div>
-          <div class="small muted mt-8">Nilai ${esc(refLabel)} akan tampil pada badge riwayat setiap parameter saat form dikelola.</div></div>
+      <div class="grid g-2 mt-12">
+        <div class="glass card" style="background:var(--surface-2);box-shadow:none">
+          <div class="card-title">${target ? esc(U.typeLabel(st.type)) + ' · ' + esc(U.curShiftLabel(st.shift)) : 'Slot inspeksi'}</div>
+          <div class="mt-8 small muted">${target ? (others ? `Slot pasangan sudah submitted oleh <b>${esc(others.fo_name)}</b>.` : 'Slot pasangan belum submitted.') : 'Verifikasi QR untuk melihat status slot.'}</div>
+          <div class="mt-12 flex wrap gap-8 items-center">${actionHtml}</div>
+        </div>
+        <div class="glass card" style="background:#E8F3FF;border-color:#CFE4FF;box-shadow:none">
+          <div class="card-title">${icon('history', 15)} Handover shift sebelumnya</div>
+          <div class="small mt-8"><b>${esc(refLabel)}</b> — ${esc(U.fmtDate(refDate))}<br>${esc(refWho)}</div>
+          <div class="small muted mt-8">Nilai referensi tampil di kolom riwayat pada form setelah inspeksi dimulai.</div>
+        </div>
       </div>`;
   };
+
   const T = {
-    count: (a) => { const t = window.FO_TEMPLATES[a]; let n = 0; for (const g of t.groups) n += U.leavesOfGroup(g).length; return n; },
-    paper: (a) => a === 'FCF' ? 'Letter' : 'A4',
+    count: (a) => {
+      const t = window.FO_TEMPLATES[a];
+      if (!t) return 0;
+      let n = 0;
+      for (const g of t.groups) n += U.leavesOfGroup(g).length;
+      return n;
+    },
+    paper: (a) => (a === 'FCF' ? 'Letter' : 'A4'),
   };
+
   App.afterRender.start = () => {
-    $$('[data-set]').forEach((el) => el.addEventListener('click', () => { const st = App.state.start; st[el.dataset.set] = el.dataset.v; App.render(); }));
-    const d = $('#st-date'); if (d) d.onchange = () => { App.state.start.date = d.value || U.todayStr(); App.render(); };
-    $$('[data-act="begin"]').forEach((el) => el.addEventListener('click', async () => {
-      const st = App.state.start;
+    const st = App.state.start;
+    if (!st) return;
+
+    $$('[data-set]').forEach((el) => el.addEventListener('click', () => {
+      st[el.dataset.set] = el.dataset.v;
+      App.render();
+    }));
+
+    const d = $('#st-date');
+    if (d) d.onchange = () => { st.date = d.value || U.todayStr(); App.render(); };
+
+    const tok = $('#st-token');
+    if (tok) tok.oninput = () => { st.tokenInput = tok.value; };
+
+    const doResolve = async () => {
+      const raw = FOScan.normalize((tok && tok.value) || st.tokenInput);
+      if (!raw) { U.toast('Masukkan atau pindai token QR', 'err'); return; }
+      st.tokenInput = raw;
+      st.resolved = null;
+      st.err = '';
+      st.slot = null;
+      st.prev = null;
       try {
-        const data = await Api.reports.create({ area: st.area, date: st.date, shift: st.shift, inspection_type: st.type });
+        st.resolved = await Api.logsheet.resolve(raw);
+        U.toast('QR dikenali', 'ok');
+      } catch (e) {
+        st.err = e.message || 'QR tidak dikenali';
+        U.toast(st.err, 'err');
+      }
+      await App.render();
+    };
+
+    const resolveBtn = $('#st-resolve');
+    if (resolveBtn) resolveBtn.onclick = () => doResolve();
+
+    const vid = $('#scan-video');
+    const scanStart = $('#scan-start');
+    const scanStop = $('#scan-stop');
+    if (scanStart && vid) {
+      scanStart.onclick = async () => {
+        try {
+          await FOScan.startCamera(vid, async (raw) => {
+            const n = FOScan.normalize(raw);
+            if (!n.startsWith('FOI|')) return;
+            FOScan.stop();
+            st.tokenInput = n;
+            st.resolved = null;
+            await doResolve();
+          });
+        } catch (e) { U.toast(e.message || 'Kamera gagal', 'err'); }
+      };
+    }
+    if (scanStop) scanStop.onclick = () => FOScan.stop();
+
+    $$('[data-act="begin"]').forEach((el) => el.addEventListener('click', async () => {
+      if (!st.resolved) { U.toast('Pindai QR terlebih dahulu', 'err'); return; }
+      const pay = { date: st.date, shift: st.shift, inspection_type: st.type, qr_token: st.tokenInput };
+      if (st.resolved.equipment_id) pay.equipment_id = st.resolved.equipment_id;
+      if (st.resolved.area) pay.area = st.resolved.area;
+      if (st.resolved.area_id) pay.logsheet_area_id = st.resolved.area_id;
+      if (st.resolved.mode === 'legacy_area') pay.legacy_scan = true;
+      if (st.resolved.template) pay.template_snapshot = st.resolved;
+      try {
+        const data = await Api.reports.create(pay);
+        FOScan.stop();
         App.go(App.routeHash('form', '', { id: data.report.report_id }));
       } catch (e) { U.toast(e.message, 'err'); }
     }));
+
     $$('[data-act="resume"]').forEach((el) => el.addEventListener('click', () => App.go(App.routeHash('form', '', { id: el.dataset.id }))));
     $$('[data-act="view-report"]').forEach((el) => el.addEventListener('click', () => App.go('#/reports/' + el.dataset.id)));
     $$('[data-act="delete-draft"]').forEach((el) => el.addEventListener('click', async () => {

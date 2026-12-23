@@ -28,7 +28,8 @@ URL aplikasi: `https://afrimansyah24.github.io/fo-inspection/` (root repo mengal
 
 | Username | Password | Peran |
 |----------|----------|--------|
-| `trial` | `trial` | Admin |
+| `admin` | `trial` | Site Admin (kelola akun FO & logsheet) |
+| `trial` | `trial` | Admin operasi |
 | `trial.sup` | `trial` | Supervisor |
 | `trial.maint` | `trial` | Maintenance |
 | `10700300` | `trial` | FO (Grup A, FSF+FCF) |

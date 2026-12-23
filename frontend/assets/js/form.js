@@ -7,9 +7,15 @@
   const expandedSec = new Set(); // mobile accordions open
   const filterMode = { mode: 'all' }; // all | empty | filled
 
-  function tplOf(area) { return window.FO_TEMPLATES[area]; }
+  function reportTpl(report) { return U.reportTemplate(report); }
+  function reportAreaLabel(report) {
+    if (report.equipment_name) return `${report.area} · ${report.equipment_name}`;
+    const n = U.areaName[report.area];
+    return n || report.area;
+  }
   function reportLeaves(report) {
-    const tpl = tplOf(report.area); const out = [];
+    const tpl = reportTpl(report); if (!tpl) return [];
+    const out = [];
     for (const g of tpl.groups) for (const leaf of U.leavesOfGroup(g)) out.push({ group: g, leaf, section: g.section });
     return out;
   }
@@ -43,8 +49,8 @@
     const id = params.id; if (!id) return '<div class="glass card">Parameter laporan tidak lengkap.</div>';
     let data;
     try { data = await Api.reports.get(id); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
-    const report = data.report; const tpl = tplOf(report.area);
-    if (!tpl) return '<div class="glass card">Template area tidak ditemukan.</div>';
+    const report = data.report; const tpl = reportTpl(report);
+    if (!tpl) return '<div class="glass card">Template logsheet tidak ditemukan. Hubungi admin.</div>';
     const u = App.state.user;
     const locked = report.status === 'SUBMITTED';
     const canEdit = !locked && (report.mine || u.role === 'SUPERVISOR' || u.role === 'ADMIN');
@@ -65,11 +71,11 @@
     const counts = computeCounts(report, tpl);
     const sectionPills = secs.map((s) => `<button class="sec-pill" data-sec="${esc(s.no)}">${esc(s.no)}. ${esc(s.code)}</button>`).join('');
     const title = `${esc(U.fmtDate(report.report_date))} · ${esc(U.curShiftLabel(report.shift))} · ${esc(U.typeLabel(report.inspection_type))}`;
-    App.state.title = `Inspeksi ${report.area}`;
+    App.state.title = report.equipment_name ? report.equipment_name : `Inspeksi ${report.area}`;
 
     return `<div class="glass card" style="padding:14px 16px">
         <div class="flex justify-between items-center gap-12 wrap">
-          <div><div class="flex items-center gap-8 wrap"><h1 class="page-title" style="font-size:22px">Form Inspeksi ${esc(report.area)}</h1><span class="badge b-soft">${esc(U.curShiftLabel(report.shift))} Shift</span><span class="badge ${report.inspection_type === 'AWAL' ? 'b-progress' : 'b-shutdown'}">${esc(U.typeLabel(report.inspection_type))}</span>${locked ? '<span class="badge b-submitted">Submitted</span>' : '<span class="badge b-draft">Draft</span>'}</div>
+          <div><div class="flex items-center gap-8 wrap"><h1 class="page-title" style="font-size:22px">${esc(report.equipment_name || 'Form Inspeksi ' + report.area)}</h1><span class="badge b-soft">${esc(U.curShiftLabel(report.shift))} Shift</span><span class="badge ${report.inspection_type === 'AWAL' ? 'b-progress' : 'b-shutdown'}">${esc(U.typeLabel(report.inspection_type))}</span>${locked ? '<span class="badge b-submitted">Submitted</span>' : '<span class="badge b-draft">Draft</span>'}</div>
             <div class="small muted mt-8"><span id="autosave" class="autosave">● Tersimpan</span> · <span id="fill-text">${counts.filled}/${counts.total} parameter terisi (${counts.pct}%)</span> · Format ${tpl.pages[0].w > 600 ? 'Letter' : 'A4'}</div></div>
           <div class="form-actions ic-desktop">
             ${locked ? `<button class="btn btn-gold" data-act="download">${icon('pdf')} Download PDF</button>${(u.role === 'SUPERVISOR' || u.role === 'ADMIN') ? `<button class="btn btn-ghost" data-act="reopen">Reopen</button>` : ''}` :
@@ -79,7 +85,7 @@
         <div id="auto-bar" class="mt-8" style="display:none"></div>
       </div>
       <div class="form-head">
-        <div><div class="fh-k">Area &amp; Form</div><div class="fh-v">${esc(report.area)} · ${esc(U.areaName[report.area].split(' · ')[1])}</div></div>
+        <div><div class="fh-k">Area &amp; Form</div><div class="fh-v">${esc(reportAreaLabel(report))}</div></div>
         <div><div class="fh-k">Shift &amp; Tanggal</div><div class="fh-v">${esc(U.curShiftLabel(report.shift))} · ${esc(U.fmtPdfDate(report.report_date))}</div></div>
         <div><div class="fh-k">FO Bertugas</div><div class="fh-v">${esc(report.fo_name)}</div></div>
         <div><div class="fh-k">ID Badge</div><div class="fh-v">${esc(report.fo_badge)} · ${report.fo_crew ? 'Grup ' + esc(report.fo_crew) : ''}</div></div>
@@ -313,7 +319,7 @@
         if (inp._bound) return; inp._bound = true;
         const leafId = inp.dataset.leaf;
         inp.addEventListener('input', () => {
-          const leaf = U.paramIndex(report.area)[leafId]; if (!leaf) return;
+          const leaf = U.paramIndex(report)[leafId]; if (!leaf) return;
           const type = leaf.leaf.inputType === 'checkbox' ? report.inspection_type : (report.inspection_type === 'AWAL' ? 'AWAL' : 'AKHIR');
           // For a report, values always belong to its own column type — inputs show Start for AWAL report and End for AKHIR report
           const t = (inp.dataset.type === 'AWAL' && report.inspection_type === 'AKHIR') || (inp.dataset.type === 'AKHIR' && report.inspection_type === 'AWAL') ? report.inspection_type : report.inspection_type;
@@ -326,7 +332,7 @@
       $$('[data-chk]').forEach((chk) => {
         if (chk._bound) return; chk._bound = true;
         chk.addEventListener('change', () => {
-          const leafId = chk.dataset.chk; const leaf = U.paramIndex(report.area)[leafId]; if (!leaf) return;
+          const leafId = chk.dataset.chk; const leaf = U.paramIndex(report)[leafId]; if (!leaf) return;
           report.values = report.values || {}; if (chk.checked) report.values[leafId] = true; else delete report.values[leafId];
           const row = chk.closest('[data-leaf-row]'); if (row) row.classList.toggle('miss', !U.isValueFilled(leaf.leaf, valOf(report, leaf.leaf, chk.dataset.type)));
           markDirty(); refreshCounts();
@@ -369,7 +375,7 @@
   // ---------- history drawer ----------
   async function openHistory(leafId) {
     const ctx = State.current; if (!ctx) return; const { report, tpl } = ctx;
-    const p = U.paramIndex(report.area)[leafId]; if (!p) return; const leaf = p.leaf;
+    const p = U.paramIndex(report)[leafId]; if (!p) return; const leaf = p.leaf;
     let items = [];
     try { const r = await Api.reports.history({ area: report.area, param_id: leafId, before_date: undefined, limit: 40 }); items = r.items || []; } catch (e) {}
     // also include current report value
@@ -401,7 +407,7 @@
   function openFinding(leafId) {
     const ctx = State.current; if (!ctx) return; const { report, tpl, canEdit } = ctx;
     if (!canEdit) { U.toast('Laporan terkunci — finding tidak dapat diubah', 'err'); return; }
-    const p = U.paramIndex(report.area)[leafId]; if (!p) return; const leaf = p.leaf;
+    const p = U.paramIndex(report)[leafId]; if (!p) return; const leaf = p.leaf;
     const existing = (State.findings || []).find((f) => f.finding_id && f._leafId === leafId) || (State.findings || []).find((f) => f.param_id === leafId && f.ticket_id);
     const curVal = valOf(report, leaf, report.inspection_type) || '';
     const f = existing || { description: '', severity: 'MEDIUM', photos: [] };
