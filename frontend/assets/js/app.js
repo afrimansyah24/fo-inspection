@@ -117,7 +117,7 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
         </form>
-        <div class="demo-hint">Akun demo: <b class="mono">trial</b> / <b class="mono">trial</b> (Admin) · <b class="mono">10700300</b> / <b class="mono">trial</b> (FO) · <b class="mono">trial.maint</b> / <b class="mono">trial</b> (Maintenance)</div>
+        <div class="demo-hint">Akun trial: <b class="mono">trial</b> / <b class="mono">trial</b> (Admin) · <b class="mono">10700300</b> / <b class="mono">trial</b> (FO) · <b class="mono">trial.maint</b> / <b class="mono">trial</b> (Maintenance)</div>
         <div class="flex justify-between small muted mt-16"><span>Wajib ganti password saat login pertama.</span><span class="mono">v1.1 · PWA Ready</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };

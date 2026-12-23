@@ -45,7 +45,7 @@ Jika Pages hanya bisa dari root, salin isi `frontend/` ke root **atau** gunakan 
 
 Buat file `.github/workflows/pages.yml` (sudah disediakan di `scripts/pages-workflow.yml` — salin ke `.github/workflows/pages.yml`).
 
-Setelah deploy, URL frontend: `https://USERNAME.github.io/fo-inspection/` (atau sesuai nama repo).
+Setelah deploy, URL frontend: `https://USERNAME.github.io/fo-inspection/` (atau sesuai nama repo).Repo ini memiliki `index.html` di root yang mengalihkan ke `frontend/index.html` (dan `.nojekyll` agar tidak diproses Jekyll), sehingga URL root langsung membuka aplikasi meski Pages memakai *Deploy from a branch main / (root)*. Alternatif yang disarankan: **Settings → Pages → Source: GitHub Actions** (workflow `.github/workflows/pages.yml` sudah mengunggah folder `frontend/`).
 
 ### 2.3 Konfigurasi API backend
 
@@ -58,7 +58,7 @@ window.FO_CONFIG = {
 };
 ```
 
-Kosongkan `API_URL` hanya untuk **demo lokal** (localStorage).
+`API_URL` **wajib** diisi — aplikasi berjalan full online, tanpa mode demo/localStorage.
 
 ---
 
@@ -88,7 +88,7 @@ Di editor Apps Script, pilih fungsi **`setupDatabase`** → **Run**.
 
 - Membuat Spreadsheet **FO Inspection DB**
 - Menulis `SPREADSHEET_ID` ke Script Properties
-- Mengisi akun trial (sama seperti mode demo)
+- Mengisi akun trial awal (Admin, Supervisor, Maintenance, FO contoh)
 
 Salin **Spreadsheet ID** dari log jika perlu backup manual.
 
@@ -177,7 +177,7 @@ Atau deploy manual dari UI **Deploy → Manage deployments → Edit → New vers
 | Login gagal di Pages, OK di lokal | `API_URL` kosong/salah; atau Web App belum deploy *Anyone* |
 | `SPREADSHEET_ID belum diset` | Jalankan `setupDatabase()` sekali |
 | PDF kosong / error font | Pastikan `vendor/pdf-lib.min.js` dan `assets/forms/*.pdf` ter-load (cek Network tab) |
-| Draft hilang (demo) | Jangan hapus data situs / gunakan Apps Script untuk persistensi |
+| Draft hilang | Pastikan backend Apps Script aktif (login berhasil) dan Spreadsheet tidak dihapus |
 | Foto tidak muncul | Cek izin folder Drive; buka URL foto di tab baru |
 
 ---

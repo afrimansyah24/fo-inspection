@@ -1,6 +1,6 @@
-/* AMMAN FO Inspection — API client
-   Uses Google Apps Script Web App when FO_CONFIG.API_URL is set, otherwise the
-   built-in local demo backend (LocalBackend) so the app runs standalone. */
+/* AMMAN FO Inspection — API client (online-only).
+   Semua data disimpan di backend Google Apps Script (FO_CONFIG.API_URL).
+   Tidak ada lagi mode demo/localStorage untuk data. */
 (function () {
   'use strict';
   const cfg = window.FO_CONFIG || {};
@@ -8,9 +8,8 @@
   const TOKEN_KEY = 'fo_inspection_token_v1';
   let session = { token: localStorage.getItem(TOKEN_KEY) || '', user: null };
 
-  function isRemote() { return !!API_URL; }
-
   async function remoteCall(action, payload) {
+    if (!API_URL) throw new Error('API backend belum dikonfigurasi (FO_CONFIG.API_URL kosong).');
     // text/plain body avoids CORS preflight problems with Apps Script
     const res = await fetch(API_URL, {
       method: 'POST', redirect: 'follow',
@@ -25,13 +24,11 @@
   }
 
   async function call(action, payload) {
-    if (isRemote()) return remoteCall(action, payload);
-    if (!window.LocalBackend) throw new Error('Backend lokal tidak tersedia');
-    return window.LocalBackend.call(action, payload || {});
+    return remoteCall(action, payload || {});
   }
 
   const Api = {
-    isRemote,
+    isRemote: () => true,
     get user() { return session.user; },
     getConfig() { return cfg; },
     async login(username, password) {
@@ -52,12 +49,6 @@
       } catch (e) { session.token = ''; session.user = null; localStorage.removeItem(TOKEN_KEY); return null; }
     },
     async restoreSession() {
-      if (!isRemote()) {
-        // local backend reads token from localStorage itself
-        const u = window.LocalBackend ? window.LocalBackend.currentUser() : null;
-        session.user = u; session.token = u ? (localStorage.getItem(TOKEN_KEY) || 'local') : '';
-        return u;
-      }
       if (!session.token) return null;
       return this.refreshMe();
     },

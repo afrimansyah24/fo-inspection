@@ -12,16 +12,11 @@ Aplikasi web **Double Flash Operation Report** untuk inspeksi **FSF**, **FCF**, 
 | [`docs/INSTALL.md`](docs/INSTALL.md) | Panduan pemasangan lengkap |
 | [`tools/`](tools/) | Pipeline ekstraksi template dari PDF (opsional, untuk regenerate `templates.js`) |
 
-## Coba cepat (mode demo)
+## Mode online (tanpa demo lokal)
 
-Tanpa backend: data disimpan di **localStorage** browser.
+Aplikasi **full online** — semua data tersimpan di backend Google Apps Script (`FO_CONFIG.API_URL`). Tidak ada lagi mode demo/localStorage untuk data.
 
-```bash
-cd frontend
-python3 -m http.server 8080
-```
-
-Buka `http://localhost:8080` — login **trial** / **trial** (atau FO contoh `10700300` / `trial`).
+URL aplikasi: `https://afrimansyah24.github.io/fo-inspection/` (root repo mengalihkan ke `frontend/index.html`).
 
 ## Produksi
 
