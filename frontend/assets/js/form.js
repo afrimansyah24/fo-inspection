@@ -147,15 +147,14 @@
     const cellFor = (leaf, colType) => {
       if (leaf.inputType === 'checkbox') {
         if (!U.leafEditable(leaf, colType)) return `<span class="small muted">—</span>`;
-        const both = U.leafHasBothBoxes(leaf);
-        const checked = both ? !!report.values[leaf.id + '.' + (colType === 'AWAL' ? 'start' : 'end')] : !!report.values[leaf.id];
-        const dis = !(canEdit && U.leafEditable(leaf, report.inspection_type === colType ? colType : report.inspection_type));
-        // editable only in the report's own column type
+        // values are stored per report under leaf.id; a report only edits its own column (AWAL → Start, AKHIR → End)
         const isOwn = report.inspection_type === colType;
+        const checked = !!report.values[leaf.id];
         const disabled = !(isOwn && canEdit);
         return `<input type="checkbox" class="chk" ${checked ? 'checked' : ''} ${disabled ? 'disabled' : ''} data-chk="${esc(leaf.id)}" data-type="${colType}" aria-label="checkbox">`;
       }
       if (report.inspection_type !== colType) return `<span class="small muted">—</span>`;
+      const editable = canEdit && U.leafEditable(leaf, colType);
       return renderValueCell(leaf, report, ref, colType, editable);
     };
     for (const g of tpl.groups) {
