@@ -27,6 +27,73 @@ var ApiRouter_ = (function () {
     d.setDate(d.getDate() + n);
     return Utilities.formatDate(d, Config_.TZ, 'yyyy-MM-dd');
   }
+  /** Sinkronkan field tiket dari finding + laporan FO (tanpa mengubah progress/status). */
+  function syncTicketFromFinding_(db, t, fnd, rpt) {
+    if (!t || !fnd) return;
+    if (fnd.area) t.area = fnd.area;
+    if (fnd.equipment_key !== undefined) t.equipment_key = fnd.equipment_key;
+    if (fnd.equipment_name) t.equipment_name = fnd.equipment_name;
+    if (fnd.param_label) t.param_label = fnd.equipment_name || fnd.param_label;
+    if (fnd.severity) t.severity = fnd.severity;
+    if (fnd.reporter_user_id) t.reporter_user_id = fnd.reporter_user_id;
+    if (fnd.reporter_name) t.reporter_name = fnd.reporter_name;
+    if (fnd.reporter_crew) t.reporter_crew = fnd.reporter_crew;
+    if (fnd.description) {
+      var eqName = fnd.equipment_name || '';
+      var titleBase = eqName ? (eqName + ' — ') : '';
+      t.title = titleBase + String(fnd.description).substring(0, 80);
+    }
+    if (rpt) {
+      if (rpt.report_date) t.report_date = rpt.report_date;
+      if (rpt.shift) t.shift = rpt.shift;
+      if (rpt.inspection_type) t.inspection_type = rpt.inspection_type;
+      if (rpt.logsheet_area_id) t.logsheet_area_id = rpt.logsheet_area_id;
+      if (rpt.equipment_id && !t.equipment_id) t.equipment_id = rpt.equipment_id;
+      if (rpt.equipment_name && !t.equipment_name) t.equipment_name = rpt.equipment_name;
+    }
+    if (fnd.photos && fnd.photos.length) {
+      t.photos = fnd.photos;
+      t.latest_photo_id = (fnd.photos[fnd.photos.length - 1] || {}).photo_id || t.latest_photo_id;
+    }
+  }
+
+  function repairTicketsFromFindings_(db) {
+    db.tickets = db.tickets || [];
+    db.findings.forEach(function (f) {
+      if (!f.ticket_id) return;
+      var t = db.tickets.find(function (x) { return x.ticket_id === f.ticket_id; });
+      var rpt = db.reports.find(function (r) { return r.report_id === f.report_id; });
+      if (!t) {
+        var eqName = f.equipment_name || '';
+        var titleBase = eqName ? (eqName + ' — ') : '';
+        t = {
+          ticket_id: f.ticket_id, finding_id: f.finding_id, area: f.area, equipment_key: f.equipment_key || '',
+          equipment_name: eqName, equipment_id: rpt && rpt.equipment_id ? rpt.equipment_id : '',
+          logsheet_area_id: rpt && rpt.logsheet_area_id ? rpt.logsheet_area_id : '',
+          title: titleBase + String(f.description || f.param_label || 'Finding').substring(0, 80),
+          param_label: eqName || f.param_label || '', reporter_user_id: f.reporter_user_id, reporter_name: f.reporter_name,
+          reporter_crew: f.reporter_crew, severity: f.severity || 'MEDIUM',
+          report_date: rpt ? rpt.report_date : '', shift: rpt ? rpt.shift : 'DAY', inspection_type: rpt ? rpt.inspection_type : 'AWAL',
+          status: 'OPEN', progress: 0, pic_maintenance: '', action_plan: '', notes: '',
+          postpone_reason: '', postpone_until: '', cancel_reason: '',
+          latest_photo_id: (f.photos && f.photos.length) ? f.photos[f.photos.length - 1].photo_id : null,
+          sap_notification_no: '', maintenance_discipline: '', photos: f.photos || [], source: 'FO',
+          created_at: f.found_at || nowIso(), updated_at: f.found_at || nowIso(), updated_by: f.reporter_name || 'System',
+          updates: [{ update_id: uid('UPD'), at: f.found_at || nowIso(), by_name: 'System', old_status: 'NEW', new_status: 'OPEN', progress: 0, note: 'Tiket dipulihkan dari finding', photo: null, source: 'system' }],
+        };
+        db.tickets.push(t);
+      }
+      syncTicketFromFinding_(db, t, f, rpt);
+    });
+  }
+
+  function enrichTicket_(db, t) {
+    var out = Object.assign({}, t);
+    var fnd = db.findings.find(function (f) { return f.finding_id === t.finding_id; });
+    var rpt = fnd ? db.reports.find(function (r) { return r.report_id === fnd.report_id; }) : null;
+    syncTicketFromFinding_(db, out, fnd, rpt);
+    return out;
+  }
 
   // Aksi yang hanya MEMBACA data → tidak perlu lock, tidak menulis ulang sheet.
   var READ_ONLY = {
@@ -38,10 +105,6 @@ var ApiRouter_ = (function () {
     'reports.history': true,
     'reports.prevRef': true,
     'findings.list': true,
-    'maintenance.list': true,
-    'maintenance.get': true,
-    'shutdown.list': true,
-    'dashboard.summary': true,
     'logsheet.areas.list': true,
     'logsheet.equipment.list': true,
     'logsheet.equipment.get': true,
@@ -517,6 +580,7 @@ var ApiRouter_ = (function () {
     };
     var ticket = {
       ticket_id: tid, finding_id: fid, area: r.area, equipment_key: eqKey, equipment_name: eqName,
+      equipment_id: r.equipment_id || '', logsheet_area_id: r.logsheet_area_id || '',
       title: titleBase + ((p.description || paramLabel).substring(0, 80)),
       param_label: eqName || paramLabel, reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew,
       severity: p.severity || 'MEDIUM', report_date: r.report_date, shift: r.shift, inspection_type: r.inspection_type,
@@ -539,7 +603,10 @@ var ApiRouter_ = (function () {
     f.description = p.description; f.severity = p.severity;
     if (p.photos) f.photos = Photos_.normalizeList(p.photos, cur.name);
     var t = db.tickets.find(function (x) { return x.ticket_id === f.ticket_id; });
-    if (t) { t.title = f.description || t.title; t.severity = f.severity; t.photos = f.photos; t.latest_photo_id = (f.photos[f.photos.length - 1] || {}).photo_id || null; }
+    if (t) {
+      var rpt = db.reports.find(function (x) { return x.report_id === f.report_id; });
+      syncTicketFromFinding_(db, t, f, rpt);
+    }
     return { finding: f };
   };
   handlers['findings.delete'] = function (db, cur, p) {
@@ -559,20 +626,27 @@ var ApiRouter_ = (function () {
 
   handlers['maintenance.list'] = function (db, u, f) {
     f = f || {};
-    var list = db.tickets.slice();
+    repairTicketsFromFindings_(db);
+    var list = db.tickets.slice().map(function (t) { return enrichTicket_(db, t); });
+    var la = f.logsheet_area_id || f.logsheet_area;
     if (f.area) list = list.filter(function (t) { return t.area === f.area; });
+    if (la) list = list.filter(function (t) { return String(t.logsheet_area_id || '') === String(la); });
     if (f.status) list = list.filter(function (t) { return t.status === f.status; });
     if (f.crew) list = list.filter(function (t) { return t.reporter_crew === f.crew; });
     if (f.date) list = list.filter(function (t) { return t.report_date === f.date; });
     if (f.sev) list = list.filter(function (t) { return t.severity === f.sev; });
     if (f.sap_no === 'has') list = list.filter(function (t) { return String(t.sap_notification_no || '').trim(); });
     else if (f.sap_no === 'missing') list = list.filter(function (t) { return !String(t.sap_notification_no || '').trim(); });
-    return { tickets: list.sort(function (a, b) { return (b.updated_at || '').localeCompare(a.updated_at || ''); }) };
+  return { tickets: list.sort(function (a, b) { return (b.updated_at || '').localeCompare(a.updated_at || ''); }) };
   };
   handlers['maintenance.get'] = function (db, u, p) {
+    repairTicketsFromFindings_(db);
     var t = db.tickets.find(function (x) { return x.ticket_id === p.ticket_id; });
     if (!t) throw new Error('Tiket tidak ditemukan');
-    return { ticket: t, finding: db.findings.find(function (f) { return f.finding_id === t.finding_id; }) || null };
+    var fnd = db.findings.find(function (f) { return f.finding_id === t.finding_id; }) || null;
+    var rpt = fnd ? db.reports.find(function (r) { return r.report_id === fnd.report_id; }) : null;
+    syncTicketFromFinding_(db, t, fnd, rpt);
+    return { ticket: enrichTicket_(db, t), finding: fnd };
   };
   handlers['maintenance.update'] = function (db, cur, p) {
     var t = db.tickets.find(function (x) { return x.ticket_id === p.ticket_id; });
@@ -608,8 +682,10 @@ var ApiRouter_ = (function () {
     if (p.pic_maintenance !== undefined) t.pic_maintenance = p.pic_maintenance;
     if (p.note !== undefined) t.notes = p.note;
     if (p.action_plan !== undefined) t.action_plan = p.action_plan;
-    if (p.sap_notification_no !== undefined) t.sap_notification_no = String(p.sap_notification_no || '').trim();
-    if (p.maintenance_discipline !== undefined) t.maintenance_discipline = String(p.maintenance_discipline || '').trim();
+    if (cur.role === 'CRO') {
+      if (p.sap_notification_no !== undefined) t.sap_notification_no = String(p.sap_notification_no || '').trim();
+      if (p.maintenance_discipline !== undefined) t.maintenance_discipline = String(p.maintenance_discipline || '').trim();
+    }
     if (p.postpone_reason !== undefined) t.postpone_reason = p.postpone_reason;
     if (p.postpone_until !== undefined) t.postpone_until = p.postpone_until;
     if (p.cancel_reason !== undefined) t.cancel_reason = p.cancel_reason;
@@ -650,10 +726,23 @@ var ApiRouter_ = (function () {
 
   handlers['shutdown.list'] = function (db, u, f) {
     f = f || {};
+    repairTicketsFromFindings_(db);
+    var la = f.logsheet_area_id || f.logsheet_area;
     var list = db.shutdown.slice();
     if (f.area) list = list.filter(function (x) { return x.area === f.area; });
     if (f.status) list = list.filter(function (x) { return x.status === f.status; });
     if (f.date) list = list.filter(function (x) { return x.target_date === f.date || x.report_date === f.date; });
+    if (la || f.sap_no) {
+      list = list.filter(function (sh) {
+        var tk = db.tickets.find(function (t) { return t.ticket_id === sh.ticket_id; });
+        if (!tk) return !la && !f.sap_no;
+        var et = enrichTicket_(db, tk);
+        if (la && String(et.logsheet_area_id || '') !== String(la)) return false;
+        if (f.sap_no === 'has' && !String(et.sap_notification_no || '').trim()) return false;
+        if (f.sap_no === 'missing' && String(et.sap_notification_no || '').trim()) return false;
+        return true;
+      });
+    }
     return { items: list.sort(function (a, b) { return (b.updated_at || '').localeCompare(a.updated_at || ''); }) };
   };
   handlers['shutdown.update'] = function (db, cur, p) {
@@ -727,6 +816,7 @@ var ApiRouter_ = (function () {
       if (r.status === 'SUBMITTED') { if (!seen[r.slot_key]) { seen[r.slot_key] = 1; byArea[r.area].submitted++; } }
       else if (!seen[r.slot_key + 'd']) { seen[r.slot_key + 'd'] = 1; byArea[r.area].draft++; }
     });
+    repairTicketsFromFindings_(db);
     var st = { OPEN: 0, IN_PROGRESS: 0, DONE: 0, POSTPONED: 0, CANCELLED: 0, SHUTDOWN: 0 };
     db.tickets.forEach(function (t) { st[t.status] = (st[t.status] || 0) + 1; });
     var myDrafts = db.reports.filter(function (r) { return r.fo_user_id === u.user_id && (r.status === 'DRAFT' || r.status === 'REOPENED'); });
@@ -738,6 +828,8 @@ var ApiRouter_ = (function () {
         todaySlots: 12,
         drafts: myDrafts.length,
         openTickets: (st.OPEN || 0) + (st.IN_PROGRESS || 0),
+        ticketsDone: st.DONE || 0,
+        ticketsOpen: (st.OPEN || 0) + (st.IN_PROGRESS || 0) + (st.SHUTDOWN || 0),
         shutdown: st.SHUTDOWN || 0,
         avgShutdownProgress: db.shutdown.length ? Math.round(db.shutdown.reduce(function (a, x) { return a + (x.progress || 0); }, 0) / db.shutdown.length) : 0,
         statuses: st,
@@ -746,7 +838,7 @@ var ApiRouter_ = (function () {
       byArea: byArea,
       myDrafts: myDrafts,
       myToday: myToday,
-      recent: db.tickets.slice().sort(function (a, b) { return (b.updated_at || '').localeCompare(a.updated_at || ''); }).slice(0, 4),
+      recent: db.tickets.slice().map(function (t) { return enrichTicket_(db, t); }).sort(function (a, b) { return (b.updated_at || '').localeCompare(a.updated_at || ''); }).slice(0, 4),
       shutdownItems: db.shutdown,
     };
   };

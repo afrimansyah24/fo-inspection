@@ -121,36 +121,16 @@
             ${r.note_bottom ? `<div class="card-title mt-12">Catatan Umum</div><div class="small mt-8" style="white-space:pre-wrap">${esc(r.note_bottom)}</div>` : ''}</div></div>
       </div>`;
   };
-  // ---------- findings (FO read view) ----------
-  const ff = { area: '', crew: '' };
-  const FF_ID = 'fo-findings';
-  const FF_FIELDS = [FO_FILTER_AREA, FO_FILTER_CREW];
-  App.views.findings = async (params) => {
-    const data = await Api.findings.list({ area: ff.area || undefined, crew: ff.crew || undefined });
-    const list = data.findings || [];
-    const rows = list.map((f) => `<tr>
-      <td><b class="mono small">${esc(f.ticket_id)}</b><div class="small muted">${esc(U.fmtDateTime(f.found_at))}</div></td>
-      <td><b class="small">${esc(f.description)}</b><div class="small muted mono">${esc(f.equipment_name || ticketEquipLabel(f))}</div></td>
-      <td>${areaChip(f.area)}<div class="small mt-8">${esc(f.reporter_name)} ${U.crewBadge(f.reporter_crew)}</div></td>
-      <td>${U.sevBadge(f.severity)}</td>
-      <td>${photoThumb((f.photos[f.photos.length - 1] || {}).photo_id, f.photos)}</td>
-      <td>${f.ticket_status ? U.statusBadge(f.ticket_status) : U.statusBadge('NEW')}<div class="mt-8 col-progress">${U.progressRow(f.ticket_progress || 0, U.progressClass(f.ticket_status))}</div></td>
-      <td><button class="btn btn-soft btn-sm" data-act="open-ticket" data-id="${esc(f.ticket_id)}">Detail</button></td></tr>`).join('');
-    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Finding</h1><div class="page-sub">Temuan per equipment lintas grup A / B / C. FO dapat mengubah progress tiket hasil temuan sendiri; perubahan lain oleh Maintenance.</div></div></div>
-      <div class="glass card"><div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(FF_ID, ff, FF_FIELDS)}</div>
-        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Equipment</th><th>Area / Pelapor</th><th>Severitas</th><th>Foto</th><th>Status &amp; Progress</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty">Belum ada finding.</div></td></tr>'}</tbody></table></div></div>`;
+  // ---------- findings (redirect — temuan FO ada di Maintenance) ----------
+  App.views.findings = async () => {
+    App.go('#/maintenance');
+    return '';
   };
-  App.afterRender.findings = () => {
-    U.registerFilterPanel(FF_ID, ff, FF_FIELDS, () => App.render());
-    U.bindFilterButtons(document, FF_ID);
-    bindPhotoPreviews();
-    $$('[data-act="open-ticket"]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); App.go('#/ticket/' + b.dataset.id); });
-  };
+  App.afterRender.findings = () => {};
 
   // ---------- shutdown list (nav route without id) ----------
-  const shf = { status: '', area: '', date: '' };
+  const shf = { status: '', area: '', date: '', logsheet_area: '', sap_no: '' };
   const SHF_ID = 'fo-shutdown';
-  const SHF_FIELDS = [FO_FILTER_AREA, FO_FILTER_DATE, FO_FILTER_STATUS_SH];
   function shutdownRow(sh) {
     const st = sh.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : sh.status;
     return `<tr data-act="open-shutdown" data-id="${esc(sh.shutdown_id)}" style="cursor:pointer">
@@ -162,9 +142,18 @@
       <td class="col-progress">${U.progressRow(sh.progress, U.progressClass(sh.status))}</td>
     </tr>`;
   }
+  function shFilterFields(areas) {
+    const base = [FO_FILTER_AREA, logsheetAreaField(areas), FO_FILTER_DATE, FO_FILTER_STATUS_SH];
+    if (isCroUser()) base.push(FO_FILTER_SAP);
+    return base;
+  }
   App.views.shutdown = async () => {
     const isAdmin = App.isAdmin();
-    const q = { area: shf.area || undefined, status: shf.status || undefined, date: shf.date || undefined };
+    let laAreas = App._logsheetAreas;
+    if (!laAreas || !laAreas.length) {
+      try { const ar = await Api.logsheet.areasList(); laAreas = (ar.areas || []).filter((a) => a.active !== false); App._logsheetAreas = laAreas; } catch (e) { laAreas = []; }
+    }
+    const q = { area: shf.area || undefined, status: shf.status || undefined, date: shf.date || undefined, logsheet_area_id: shf.logsheet_area || undefined, sap_no: isCroUser() ? (shf.sap_no || undefined) : undefined };
     const sdata = await Api.shutdown.list(q);
     const items = sdata.items || [];
     const title = isAdmin ? 'Shutdown (lihat saja)' : 'Antrean Shutdown';
@@ -173,24 +162,28 @@
       : 'Item maintenance dikerjakan saat shutdown — lintas grup A / B / C.';
     return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${title}</h1><div class="page-sub">${subtxt}</div></div></div>
       <div class="glass card">
-        <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(SHF_ID, shf, SHF_FIELDS)}</div>
+        <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(SHF_ID, shf, shFilterFields(App._logsheetAreas || []))}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID</th><th>Judul</th><th>Area / Target</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
         <tbody>${items.map(shutdownRow).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
   };
   App.afterRender.shutdown = function () {
     const { sub } = App.parseHash();
     if (sub) return App.afterRender.shutdownItem && App.afterRender.shutdownItem();
-    U.registerFilterPanel(SHF_ID, shf, SHF_FIELDS, () => App.render());
+    U.registerFilterPanel(SHF_ID, shf, shFilterFields(App._logsheetAreas || []), () => App.render());
     U.bindFilterButtons(document, SHF_ID);
     bindPhotoPreviews();
     $$('[data-act="open-shutdown"]').forEach((b) => b.onclick = () => App.go('#/shutdown/' + b.dataset.id));
   };
 
   // ---------- maintenance list ----------
-  const mf = { status: '', area: '', date: '', crew: '', sev: '', q: '', sap_no: '' };
+  const mf = { status: '', area: '', date: '', crew: '', sev: '', q: '', sap_no: '', logsheet_area: '' };
   const MF_ID = 'fo-maint';
-  function maintFilterFields() {
-    const base = [FO_FILTER_AREA, FO_FILTER_DATE, FO_FILTER_STATUS_MAINT, FO_FILTER_CREW, FO_FILTER_SEV];
+  function logsheetAreaField(areas) {
+    const opts = [{ v: '', l: 'Semua area logsheet' }].concat((areas || []).map((a) => ({ v: a.area_id, l: (a.code ? a.code + ' — ' : '') + (a.name || a.area_id) })));
+    return { key: 'logsheet_area', label: 'Area Logsheet', type: 'select', empty: '', options: opts };
+  }
+  function maintFilterFields(areas) {
+    const base = [FO_FILTER_AREA, logsheetAreaField(areas), FO_FILTER_DATE, FO_FILTER_STATUS_MAINT, FO_FILTER_CREW, FO_FILTER_SEV];
     if (isCroUser()) base.push(FO_FILTER_SAP);
     return base;
   }
@@ -198,6 +191,7 @@
     let out = list.slice();
     if (mf.crew) out = out.filter((x) => x.reporter_crew === mf.crew);
     if (mf.sev) out = out.filter((x) => x.severity === mf.sev);
+    if (mf.logsheet_area) out = out.filter((x) => String(x.logsheet_area_id || '') === String(mf.logsheet_area));
     if (mf.sap_no === 'has') out = out.filter((x) => String(x.sap_notification_no || '').trim());
     else if (mf.sap_no === 'missing') out = out.filter((x) => !String(x.sap_notification_no || '').trim());
     if (mf.q) {
@@ -206,18 +200,20 @@
     }
     return out;
   }
-  const MF_FIELDS = maintFilterFields();
   let maintTab = 'tiket';
   App.views.maintenance = async () => App.views.maintenanceTab(maintTab);
   App.views.maintenanceTab = async (tab) => {
     const isAdmin = App.isAdmin();
-    const apiQ = { area: mf.area || undefined, date: mf.date || undefined, status: mf.status || undefined };
+    let laAreas = [];
+    try { const ar = await Api.logsheet.areasList(); laAreas = (ar.areas || []).filter((a) => a.active !== false); } catch (e) { laAreas = []; }
+    App._logsheetAreas = laAreas;
+    const apiQ = { area: mf.area || undefined, date: mf.date || undefined, status: mf.status || undefined, logsheet_area_id: mf.logsheet_area || undefined, sap_no: isCroUser() ? (mf.sap_no || undefined) : undefined };
     const tdata = await Api.maintenance.list(apiQ);
     let list = applyTicketFilters(tdata.tickets || []);
     if (isAdmin) {
-      return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Daftar tiket finding — filter sama dengan FO. Admin hanya melihat; update oleh FO pelapor / Maintenance / CRO.</div></div></div>
+      return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Riwayat tiket finding semua tanggal — sinkron dengan upload FO. Admin hanya melihat; nomor SAP diisi CRO.</div></div></div>
         <div class="glass card">
-          <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor / SAP…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
+          <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor / SAP…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, maintFilterFields(App._logsheetAreas || []))}</div>
           <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan</th><th>Area / Pelapor</th><th>No. SAP</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
           <tbody>${list.map((t) => `<tr data-act="open-ticket" data-id="${esc(t.ticket_id)}" style="cursor:pointer"><td><b class="mono small">${esc(t.ticket_id)}</b></td><td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(ticketEquipLabel(t))}</div></td><td>${areaChip(t.area)}<div class="small mt-8">${esc(t.reporter_name)} ${U.crewBadge(t.reporter_crew)}</div><div class="small muted">${esc(U.fmtDate(t.report_date))}</div></td><td class="mono small">${esc(t.sap_notification_no || '—')}</td><td>${photoThumb(t.latest_photo_id, t.photos)}</td><td>${U.statusBadge(t.status)}</td><td class="col-progress">${U.progressRow(t.progress || 0, U.progressClass(t.status))}</td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
     }
@@ -232,21 +228,21 @@
         <b class="small" style="display:block;margin-top:6px;font-family:var(--font-head)">${esc(sh.title)}</b>
         <div class="small muted">${areaChip(sh.area)} Target: ${esc(U.fmtDate(sh.target_date))} · ${esc(sh.shutdown_window || '—')} · PIC: ${esc(sh.pic_maintenance || '—')}</div>
         <div class="mt-8">${U.progressRow(sh.progress, U.progressClass(sh.status))}</div></div>`).join('');
-    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance &amp; Shutdown</h1><div class="page-sub">Tiket temuan per equipment — FO dapat mengubah progress tiket sendiri; Maintenance mengelola semua tiket.</div></div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance &amp; Shutdown</h1><div class="page-sub">Temuan dari inspeksi FO otomatis masuk di sini (lintas shift & tanggal). FO lihat nomor SAP setelah diisi CRO.</div></div>
         ${(canEditMaint() || isCroUser()) ? `<div class="page-head-actions"><div class="seg seg-full"><button class="${!shTab ? 'active' : ''}" data-tab="tiket">Semua Tiket (${all.length})</button><button class="${shTab ? 'active' : ''}" data-tab="shutdown">Antrean Shutdown (${sItems.length})</button></div></div>` : ''}</div>
       <div class="grid g-4 kpi-grid logsheet-kpi">
         ${kpiMini('Open', cnt.OPEN, 'red')}${kpiMini('In Progress', cnt.IN_PROGRESS, 'blue')}${kpiMini('Done', cnt.DONE, 'green')}${kpiMini('Postponed', cnt.POSTPONED, 'amber')}${kpiMini('Cancelled', cnt.CANCELLED, '')}${kpiMini('Shutdown', cnt.SHUTDOWN, 'purple')}
       </div>
       ${shTab ? `<div class="glass card"><div class="card-title">Antrean Shutdown (${sItems.length} item)</div><div class="grid g-3 mt-12">${shCards || '<div class="empty">Belum ada item shutdown.</div>'}</div></div>` : `
       <div class="glass card">
-        <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
+        <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, maintFilterFields(App._logsheetAreas || []))}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Equipment</th><th>Pelapor (Grup)</th><th>Foto Terakhir</th><th>Status</th><th>No. SAP</th><th>Progress</th><th>Aksi</th></tr></thead><tbody>${list.map((t) => ticketRow(t)).join('') || '<tr><td colspan="8"><div class="empty">Tidak ada tiket sesuai filter.</div></td></tr>'}</tbody></table></div>
       </div>`}`;
   };
   function kpiMini(label, val, cls) { return `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${cls === 'red' ? 'var(--open)' : cls === 'green' ? 'var(--done)' : cls === 'blue' ? 'var(--progress)' : cls === 'purple' ? 'var(--shutdown)' : cls === 'amber' ? 'var(--postponed)' : 'inherit'}">${val}</div></div>`; }
 
   App.afterRender.maintenance = () => {
-    U.registerFilterPanel(MF_ID, mf, MF_FIELDS, () => App.render());
+    U.registerFilterPanel(MF_ID, mf, maintFilterFields(App._logsheetAreas || []), () => App.render());
     U.bindFilterButtons(document, MF_ID);
     $$('[data-tab]').forEach((b) => b.onclick = () => { maintTab = b.dataset.tab; App.render(); });
     const q = $('#m-q'); if (q) q.oninput = U.debounce(() => { mf.q = q.value; App.render(); }, 400);
@@ -293,6 +289,7 @@
             <div class="card-title mt-12">${esc(t.title)}</div>${f && f.description ? `<div class="small mt-8" id="finding-desc">${esc(f.description)}</div>` : ''}<div class="small muted mono">${esc(ticketEquipLabel(t))}</div>
             <div class="grid g-2 mt-12"><div><div class="small muted">Pelapor</div><b class="small">${esc(t.reporter_name)}</b> ${U.crewBadge(t.reporter_crew)}</div><div><div class="small muted">Slot inspeksi</div><b class="small">${esc(U.fmtDate(t.report_date))} · ${esc(U.curShiftLabel(t.shift))} ${esc(U.typeLabel(t.inspection_type))}</b></div></div>
             ${t.action_plan ? `<div class="mt-12"><div class="small muted">Tindak lanjut</div><div class="small">${esc(t.action_plan)}</div></div>` : ''}
+            ${(t.sap_notification_no || t.maintenance_discipline) ? `<div class="mt-12 grid g-2" style="gap:8px"><div><div class="small muted">No. notifikasi SAP</div><b class="mono small">${esc(t.sap_notification_no || '—')}</b></div><div><div class="small muted">Discipline</div><b class="small">${esc(t.maintenance_discipline || '—')}</b></div></div>` : ''}
             <div class="mt-12"><div class="flex justify-between small"><span class="muted">Progress</span><b class="mono">${t.progress || 0}%</b></div><div class="mt-8">${U.progress(t.progress || 0, U.progressClass(t.status))}</div></div>
             ${t.status === 'POSTPONED' ? `<div class="row-note mt-12">Postponed: ${esc(t.postpone_reason || '—')} ${t.postpone_until ? '· target ' + esc(U.fmtDate(t.postpone_until)) : ''}</div>` : ''}
             ${t.status === 'CANCELLED' ? `<div class="row-note mt-12">Cancelled: ${esc(t.cancel_reason || '—')}</div>` : ''}

@@ -9,15 +9,13 @@
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'start', label: 'Mulai Inspeksi', icon: 'clipboard' },
     { route: 'reports', label: 'Laporan & Draft', icon: 'file', countKey: 'drafts' },
-    { route: 'findings', label: 'Finding', icon: 'search', countKey: 'openFindings' },
-    { route: 'maintenance', label: 'Maintenance', icon: 'wrench' },
+    { route: 'maintenance', label: 'Maintenance', icon: 'wrench', countKey: 'openFindings' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power', countKey: 'shutdown' },
     { route: 'pdf', label: 'Download PDF', icon: 'download' },
     { route: 'settings', label: 'Pengaturan', icon: 'settings' },
   ];
   App.tabs = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
-    { route: 'findings', label: 'Finding', icon: 'search' },
     { route: 'start', label: '', icon: 'plus', plus: true },
     { route: 'maintenance', label: 'Maint.', icon: 'wrench' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
@@ -25,15 +23,13 @@
 
   const CRO_NAV = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
-    { route: 'findings', label: 'Finding', icon: 'search', countKey: 'openFindings' },
-    { route: 'maintenance', label: 'Maintenance', icon: 'wrench' },
+    { route: 'maintenance', label: 'Maintenance', icon: 'wrench', countKey: 'openFindings' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power', countKey: 'shutdown' },
     { route: 'pdf', label: 'Download PDF', icon: 'download' },
     { route: 'settings', label: 'Pengaturan', icon: 'settings' },
   ];
   const CRO_TABS = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
-    { route: 'findings', label: 'Finding', icon: 'search' },
     { route: 'maintenance', label: 'Maint.', icon: 'wrench' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
   ];
@@ -63,7 +59,8 @@
   App.isFo = () => App.state.user && App.state.user.role === 'FO';
   const ADMIN_ONLY_ROUTES = ['logsheet', 'foAccounts'];
   const ADMIN_BLOCKED_ROUTES = ['start', 'form', 'reports', 'findings', 'ticket'];
-  const CRO_BLOCKED_ROUTES = ['start', 'form', 'reports'];
+  const FO_BLOCKED_ROUTES = ['findings'];
+  const CRO_BLOCKED_ROUTES = ['start', 'form', 'reports', 'findings'];
 
   // ---------- routing ----------
   App.parseHash = () => {
@@ -167,7 +164,7 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
         </form>
-        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login. Draft laporan tetap tersimpan di server untuk akun Anda.</span><span class="mono">v1.4.0</span></div>
+        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login. Draft laporan tetap tersimpan di server untuk akun Anda.</span><span class="mono">v1.4.1</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#login-form').onsubmit = async (e) => {
@@ -291,6 +288,12 @@
       App.go('#/dashboard');
       return;
     }
+
+    if (FO_BLOCKED_ROUTES.indexOf(route) >= 0 && App.isFo()) {
+      U.toast('Temuan FO tampil di menu Maintenance.', 'ok');
+      App.go('#/maintenance');
+      return;
+    }
     if (CRO_BLOCKED_ROUTES.indexOf(route) >= 0 && App.isCro()) {
       U.toast('Akun CRO tidak melakukan inspeksi. Gunakan menu Maintenance & Finding.', 'err');
       App.go('#/dashboard');
@@ -371,21 +374,37 @@
 
   // ---------- dashboard ----------
 
+
+  App.views.dashboardAdmin = async () => {
+    const s = App.state.summary || await Api.dashboard.summary();
+    const st = (s.kpi && s.kpi.statuses) || {};
+    const k = s.kpi || {};
+    const kpi = (label, val, col) => `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${col}">${val}</div></div>`;
+    const recent = (s.recent || []).map((tk) => ticketMini(tk)).join('') || '<div class="empty">Belum ada tiket.</div>';
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Beranda Admin</h1><div class="page-sub">Ringkasan tiket maintenance dari semua FO — riwayat penuh di menu Maintenance / Shutdown.</div></div></div>
+      <div class="grid g-4 kpi-grid logsheet-kpi">${kpi('Belum selesai', k.ticketsOpen || 0, 'var(--open)')}${kpi('Selesai', k.ticketsDone || 0, 'var(--done)')}${kpi('Total tiket', k.ticketsTotal || 0, 'inherit')}${kpi('Shutdown', st.SHUTDOWN || 0, 'var(--shutdown)')}</div>
+      <div class="glass card"><div class="card-title">Tiket terbaru</div><div class="grid g-3 mt-12">${recent}</div>
+      <button class="btn btn-gold btn-block mt-12" data-nav="maintenance">${icon('wrench')} Buka Maintenance</button></div>`;
+  };
+
   App.views.dashboardCro = async () => {
     const u = App.state.user;
     const s = App.state.summary || await Api.dashboard.summary();
     const hour = new Date().getHours();
     const greet = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 19 ? 'Selamat Sore' : 'Selamat Malam';
     const st = (s.kpi && s.kpi.statuses) || {};
+    const k = s.kpi || {};
     const recent = (s.recent || []).map((tk) => ticketMini(tk)).join('') || '<div class="empty">Belum ada tiket maintenance.</div>';
     const kpi = (label, val, col) => `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${col}">${val}</div></div>`;
-    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Pantau temuan FO, isi nomor notifikasi SAP, update progress, dan kirim pesan ke grup WhatsApp.</div></div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Semua temuan FO masuk Maintenance. Isi nomor SAP di tiket; FO hanya melihat setelah diisi.</div></div>
       <div class="page-head-actions"><span class="badge b-soft">${icon('clock', 13)} CRO</span></div></div>
-      <div class="grid g-4 kpi-grid logsheet-kpi">${kpi('Open', st.OPEN || 0, 'var(--open)')}${kpi('In Progress', st.IN_PROGRESS || 0, 'var(--progress)')}${kpi('Done', st.DONE || 0, 'var(--done)')}${kpi('Shutdown', st.SHUTDOWN || 0, 'var(--shutdown)')}</div>
+      <div class="grid g-4 kpi-grid logsheet-kpi">${kpi('Belum selesai', k.ticketsOpen || 0, 'var(--open)')}${kpi('Selesai', k.ticketsDone || 0, 'var(--done)')}${kpi('Total tiket', k.ticketsTotal || 0, 'inherit')}${kpi('Shutdown', st.SHUTDOWN || 0, 'var(--shutdown)')}</div>
+      <div class="grid g-4 kpi-grid logsheet-kpi mt-8">${kpi('Open', st.OPEN || 0, 'var(--open)')}${kpi('In Progress', st.IN_PROGRESS || 0, 'var(--progress)')}${kpi('Postponed', st.POSTPONED || 0, 'var(--postponed)')}${kpi('Cancelled', st.CANCELLED || 0, 'inherit')}</div>
       <div class="glass card"><div class="card-title">Tiket terbaru</div><div class="stack-col mt-12">${recent}</div>
         <button class="btn btn-gold btn-block mt-12" data-nav="maintenance">${icon('wrench')} Buka Maintenance</button></div>`;
   };
   App.views.dashboard = async () => {
+    if (App.isAdmin()) return App.views.dashboardAdmin();
     if (App.isCro()) return App.views.dashboardCro();
     const u = App.state.user; const s = App.state.summary || await Api.dashboard.summary();
     const hour = new Date().getHours(); const greet = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 19 ? 'Selamat Sore' : 'Selamat Malam';
@@ -425,7 +444,7 @@
       <div class="grid g-4 kpi-grid">
         ${kpiCard('Laporan Hari Ini', `${c.todaySubmitted} / ${c.todaySlots} Slot`, 'FSF · FCF · GH', 'check', 'green')}
         ${kpiCard('Draft Menunggu', `${c.drafts} Draft`, myDraft ? `${myDraft.area} ${U.typeLabel(myDraft.inspection_type)}` : 'Tidak ada draft', 'file', '')}
-        ${kpiCard('Finding Open', `${c.openTickets} Tiket`, `Open ${st.OPEN || 0} · In Progress ${st.IN_PROGRESS || 0}`, 'alert', 'red')}
+        ${kpiCard('Tiket Maintenance', `${c.ticketsTotal || 0} Total`, `Selesai ${c.ticketsDone || 0} · Aktif ${c.ticketsOpen || 0}`, 'wrench', 'red')}
         ${kpiCard('Item Shutdown', `${c.shutdown} Item`, `Rata-rata ${c.avgShutdownProgress}% progres`, 'power', 'purple')}
       </div>
       <div class="dash-mid" id="dash-mid">
