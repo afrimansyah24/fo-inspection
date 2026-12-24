@@ -311,37 +311,25 @@
       type: 'AWAL',
       tokenInput: '',
       resolved: null,
+      scanConfirmed: false,
       err: '',
       slot: null,
       prev: null,
     });
     // Ikuti konteks shift live server (06:00–06:00) — jika sudah ganti shift, tanggal/shift default ikut menyesuaikan.
     const live = U._shiftCtx;
-    if (live && !st.resolved && !st._manualDate) {
+    if (live && st.scanConfirmed && !st._manualDate) {
       if (st.date !== live.workDate || st.shift !== live.shift) {
         st.date = live.workDate; st.shift = live.shift; st.slot = null; st.prev = null;
       }
     }
     if (params && params.qr) st.tokenInput = FOScan.normalize(params.qr);
     const hashQr = FOScan.qrFromHash && FOScan.qrFromHash();
-    if (hashQr && !st.resolved && !st._hashApplied) {
+    if (hashQr && !st.scanConfirmed && !st._hashApplied) {
       st.tokenInput = hashQr;
       st._hashApplied = true;
     }
-
-    if (st.tokenInput && !st.resolved && !st._resolving) {
-      st._resolving = true;
-      st.err = '';
-      try {
-        st.resolved = await Api.logsheet.resolve(st.tokenInput);
-      } catch (e) {
-        st.resolved = null;
-        st.err = e.message || 'QR tidak dikenali';
-      }
-      st._resolving = false;
-    }
-
-    const target = st.resolved;
+    const target = st.scanConfirmed ? st.resolved : null;
     let slot = null;
     let prev = null;
     if (target && target.area) {
@@ -384,43 +372,54 @@
 
     const seg = (name, opts, cur) => `<div class="seg" role="tablist">${opts.map((o) => `<button class="${o.v === cur ? 'active' : ''}" data-set="${name}" data-v="${o.v}">${o.l}</button>`).join('')}</div>`;
 
-    return `<div><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Wajib <b>memindai barcode/QR</b> di area atau peralatan sebelum membuka form. Inspeksi 2× per shift: Awal dan Akhir.</div></div>
-      <div class="grid g-2">
-        <div class="glass card">
-          <div class="card-title">1. Pindai QR</div>
-          <p class="small muted mt-8">${esc(scanHint)}</p>
-          <div id="scan-video-wrap" class="mt-12" style="display:${FOScan.supported() ? 'block' : 'none'};max-width:100%;border-radius:12px;overflow:hidden;background:#000">
-            <video id="scan-video" playsinline muted style="width:100%;max-height:220px;object-fit:cover"></video>
+    const scanBlock = `
+        <div class="glass card" style="max-width:520px">
+          <div class="card-title">${icon('search', 16)} Pindai barcode / QR</div>
+          <p class="small muted mt-8">${esc(scanHint)} Arahkan ke kotak tengah kamera.</p>
+          <div id="scan-video-wrap" class="mt-12" style="display:${FOScan.supported() ? 'block' : 'none'};max-width:100%;border-radius:12px;overflow:hidden;background:#000;position:relative">
+            <video id="scan-video" playsinline muted style="width:100%;max-height:260px;object-fit:cover"></video>
+            <div style="pointer-events:none;position:absolute;inset:14%;border:2px solid rgba(255,255,255,.75);border-radius:12px;box-shadow:0 0 0 9999px rgba(0,0,0,.35)"></div>
           </div>
           <div class="flex gap-8 mt-12 wrap">
             ${FOScan.supported() ? `<button type="button" class="btn btn-soft" id="scan-start">${icon('search')} Buka Kamera</button><button type="button" class="btn btn-ghost" id="scan-stop">Stop</button>` : ''}
           </div>
           <div class="field mt-16"><label for="st-token">Token QR (manual)</label>
-            <input id="st-token" class="input mono" placeholder="FOI|eq|LE-…" value="${esc(st.tokenInput)}" autocomplete="off"></div>
-          <button type="button" class="btn btn-gold btn-block mt-8" id="st-resolve">${icon('check')} Verifikasi QR</button>
+            <input id="st-token" class="input mono" placeholder="FOI|area|… atau FOI|eq|…" value="${esc(st.tokenInput)}" autocomplete="off"></div>
+          <button type="button" class="btn btn-gold btn-block mt-8" id="st-resolve">${icon('check')} Verifikasi barcode</button>
           ${st.err ? `<div class="small mt-8" style="color:var(--danger);font-weight:700">${esc(st.err)}</div>` : ''}
-          ${target ? `<div class="glass card mt-12" style="padding:12px;box-shadow:none;background:var(--surface-2)"><div class="small muted">Lokasi terpilih</div><b style="font-family:var(--font-head)">${esc(targetLabel)}</b>${target.mode ? `<div class="small muted mt-4">Mode: ${esc(target.mode)}</div>` : ''}${st.tokenInput ? `<div class="mono small mt-4" style="word-break:break-all">${esc(st.tokenInput)}</div>` : ''}</div>` : ''}
-        </div>
+        </div>`;
+
+    if (!st.scanConfirmed) {
+      return `<div><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Langkah 1: <b>pindai QR</b> di label area atau peralatan. Setelah lokasi dikonfirmasi, baru atur shift dan mulai form.</div></div>
+      ${scanBlock}`;
+    }
+
+    const sum = scanTargetSummary(st.resolved);
+    return `<div class="flex justify-between items-start gap-12 wrap"><div><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Lokasi dikonfirmasi — atur <b>sesi kerja</b> lalu mulai atau lanjutkan inspeksi.</div></div>
+      <button type="button" class="btn btn-ghost btn-sm" id="st-reset-scan">${icon('search')} Ganti lokasi / scan ulang</button></div>
+      <div class="glass card mt-12" style="padding:14px;background:var(--surface-2);box-shadow:none">
+        <div class="small muted">Lokasi inspeksi</div><b style="font-family:var(--font-head)">${esc(sum.kind)} · ${esc(sum.title)}</b>
+        ${sum.sub ? `<div class="small muted mt-4">${esc(sum.sub)}</div>` : ''}
+      </div>
+      <div class="grid g-2 mt-12">
         <div class="glass card">
-          <div class="card-title">2. Sesi kerja</div>
+          <div class="card-title">Sesi kerja</div>
           <div class="mt-12">${seg('shift', [{ v: 'DAY', l: '☀ Day · ' + U.SHIFT.DAY.hours }, { v: 'NIGHT', l: '☾ Night · ' + U.SHIFT.NIGHT.hours }], st.shift)}</div>
           <div class="card-title mt-16">Jenis Inspeksi</div>
           <div class="mt-12">${seg('type', [{ v: 'AWAL', l: 'Awal Shift' }, { v: 'AKHIR', l: 'Akhir Shift' }], st.type)}</div>
           <div class="field mt-16"><label for="st-date">Tanggal Kerja</label>
             <input class="input" type="date" id="st-date" value="${esc(st.date)}" style="max-width:220px"></div>
         </div>
-      </div>
-      <div class="grid g-2 mt-12">
         <div class="glass card" style="background:var(--surface-2);box-shadow:none">
           <div class="card-title">${target ? esc(U.typeLabel(st.type)) + ' · ' + esc(U.curShiftLabel(st.shift)) : 'Slot inspeksi'}</div>
-          <div class="mt-8 small muted">${target ? (others ? `Slot pasangan sudah submitted oleh <b>${esc(others.fo_name)}</b>.` : 'Slot pasangan belum submitted.') : 'Verifikasi QR untuk melihat status slot.'}</div>
+          <div class="mt-8 small muted">${target ? (others ? `Slot pasangan sudah submitted oleh <b>${esc(others.fo_name)}</b>.` : 'Slot pasangan belum submitted.') : ''}</div>
           <div class="mt-12 flex wrap gap-8 items-center">${actionHtml}</div>
         </div>
-        <div class="glass card" style="background:#E8F3FF;border-color:#CFE4FF;box-shadow:none">
-          <div class="card-title">${icon('history', 15)} Handover shift sebelumnya</div>
-          <div class="small mt-8"><b>${esc(refLabel)}</b> — ${esc(U.fmtDate(refDate))}<br>${esc(refWho)}</div>
-          <div class="small muted mt-8">Nilai referensi tampil di kolom riwayat pada form setelah inspeksi dimulai.</div>
-        </div>
+      </div>
+      <div class="glass card mt-12" style="background:#E8F3FF;border-color:#CFE4FF;box-shadow:none">
+        <div class="card-title">${icon('history', 15)} Handover shift sebelumnya</div>
+        <div class="small mt-8"><b>${esc(refLabel)}</b> — ${esc(U.fmtDate(refDate))}<br>${esc(refWho)}</div>
+        <div class="small muted mt-8">Nilai referensi tampil di kolom riwayat pada form setelah inspeksi dimulai.</div>
       </div>`;
   };
 
@@ -434,6 +433,77 @@
     },
     paper: (a) => (a === 'FCF' ? 'Letter' : 'A4'),
   };
+
+
+  function scanTargetSummary(resolved) {
+    if (!resolved) return { title: '—', sub: '', kind: '' };
+    if (resolved.equipment_id && resolved.equipment_name) {
+      return {
+        kind: 'Equipment',
+        title: resolved.equipment_name,
+        sub: U.areaLabel(resolved.area, (resolved.template && resolved.template.name) || ''),
+      };
+    }
+    if (resolved.mode === 'legacy_area') {
+      return { kind: 'Area (legacy)', title: U.areaLabel(resolved.area, ''), sub: 'Seluruh area · template PDF lama' };
+    }
+    if (resolved.mode === 'area_composite') {
+      const nm = (resolved.template && resolved.template.name) || '';
+      return { kind: 'Area', title: U.areaLabel(resolved.area, nm), sub: 'Inspeksi seluruh equipment di area ini' };
+    }
+    return { kind: 'Lokasi', title: U.areaLabel(resolved.area, ''), sub: resolved.mode || '' };
+  }
+
+  function openScanVerifyModal(st, resolved, token) {
+    const sum = scanTargetSummary(resolved);
+    const root = Registry.overlayModal(`
+      <div class="flex justify-between items-start gap-12">
+        <div>
+          <div class="card-title">${icon('search', 16)} Verifikasi lokasi scan</div>
+          <div class="small muted">Pastikan barcode yang terbaca sesuai lokasi Anda berada.</div>
+        </div>
+        <button class="btn btn-ghost btn-icon" data-close="1" type="button">${icon('x')}</button>
+      </div>
+      <div class="glass card mt-16" style="padding:16px;box-shadow:none;background:var(--surface-2)">
+        <div class="small muted">Tipe</div><div style="font-weight:700">${esc(sum.kind)}</div>
+        <div class="small muted mt-12">Nama</div><div style="font-family:var(--font-head);font-size:18px;font-weight:700">${esc(sum.title)}</div>
+        ${sum.sub ? `<div class="small muted mt-8">${esc(sum.sub)}</div>` : ''}
+        <div class="mono small mt-12" style="word-break:break-all;color:var(--muted)">${esc(token)}</div>
+      </div>
+      <div class="flex gap-8 mt-20 flex-col">
+        <button type="button" class="btn btn-gold btn-block" id="scan-ok">${icon('check')} Benar — lanjutkan inspeksi</button>
+        <button type="button" class="btn btn-ghost btn-block" id="scan-retry">${icon('search')} Salah — scan barcode lagi</button>
+      </div>
+    `);
+    const ok = $('#scan-ok', root);
+    const retry = $('#scan-retry', root);
+    if (ok) ok.onclick = async () => {
+      st.resolved = resolved;
+      st.tokenInput = token;
+      st.scanConfirmed = true;
+      st.err = '';
+      st.slot = null;
+      st.prev = null;
+      root.innerHTML = '';
+      U.toast('Lokasi dikonfirmasi', 'ok');
+      await App.render();
+    };
+    if (retry) retry.onclick = async () => {
+      st.resolved = null;
+      st.scanConfirmed = false;
+      st.tokenInput = '';
+      st.err = '';
+      st.slot = null;
+      st.prev = null;
+      st._camAutoStarted = false;
+      root.innerHTML = '';
+      U.toast('Silakan pindai ulang QR', 'info');
+      await App.render();
+    };
+    Registry.bindOverlayClose(root, () => {
+      FOScan.stop();
+    });
+  }
 
   App.afterRender.start = () => {
     const st = App.state.start;
@@ -460,19 +530,28 @@
     const doResolve = async () => {
       const raw = FOScan.normalize((tok && tok.value) || st.tokenInput);
       if (!raw) { U.toast('Masukkan atau pindai token QR', 'err'); return; }
+      if (!FOScan.isFoToken(raw)) {
+        st.err = 'Format QR tidak valid. Harus diawali FOI|area|… atau FOI|eq|…';
+        U.toast(st.err, 'err');
+        await App.render();
+        return;
+      }
+      FOScan.stop();
       st.tokenInput = raw;
       st.resolved = null;
+      st.scanConfirmed = false;
       st.err = '';
       st.slot = null;
       st.prev = null;
       try {
-        st.resolved = await Api.logsheet.resolve(raw);
-        U.toast('QR dikenali', 'ok');
+        const resolved = await Api.logsheet.resolve(raw);
+        if (tok) tok.value = raw;
+        openScanVerifyModal(st, resolved, raw);
       } catch (e) {
         st.err = e.message || 'QR tidak dikenali';
         U.toast(st.err, 'err');
+        await App.render();
       }
-      await App.render();
     };
 
     const resolveBtn = $('#st-resolve');
@@ -481,24 +560,44 @@
     const vid = $('#scan-video');
     const scanStart = $('#scan-start');
     const scanStop = $('#scan-stop');
-    if (scanStart && vid) {
-      scanStart.onclick = async () => {
-        try {
-          await FOScan.startCamera(vid, async (raw) => {
-            const n = FOScan.normalize(raw);
-            if (!n.startsWith('FOI|')) return;
-            FOScan.stop();
-            st.tokenInput = n;
-            st.resolved = null;
-            await doResolve();
-          });
-        } catch (e) { U.toast(e.message || 'Kamera gagal', 'err'); }
-      };
-    }
+    const onCamToken = async (raw) => {
+      const n = FOScan.normalize(raw);
+      st.tokenInput = n;
+      if (tok) tok.value = n;
+      await doResolve();
+    };
+    const startCam = async () => {
+      if (!vid) return;
+      try {
+        await FOScan.startCamera(vid, onCamToken, (err) => U.toast(err.message || 'Kamera gagal', 'err'));
+      } catch (e) { U.toast(e.message || 'Kamera gagal', 'err'); }
+    };
+    if (scanStart && vid) scanStart.onclick = () => startCam();
     if (scanStop) scanStop.onclick = () => FOScan.stop();
+    if (!st.scanConfirmed && vid && FOScan.supported() && !st._camAutoStarted) {
+      st._camAutoStarted = true;
+      startCam();
+    }
+    if (st._hashApplied && st.tokenInput && !st._hashResolved && !st.scanConfirmed) {
+      st._hashResolved = true;
+      doResolve();
+    }
+
+    const resetScan = $('#st-reset-scan');
+    if (resetScan) resetScan.onclick = async () => {
+      st.scanConfirmed = false;
+      st.resolved = null;
+      st.tokenInput = '';
+      st.err = '';
+      st.slot = null;
+      st.prev = null;
+      st._camAutoStarted = false;
+      FOScan.stop();
+      await App.render();
+    };
 
     $$('[data-act="begin"]').forEach((el) => el.addEventListener('click', async () => {
-      if (!st.resolved) { U.toast('Pindai QR terlebih dahulu', 'err'); return; }
+      if (!st.scanConfirmed || !st.resolved) { U.toast('Konfirmasi lokasi QR terlebih dahulu', 'err'); return; }
       const pay = { date: st.date, shift: st.shift, inspection_type: st.type, qr_token: st.tokenInput };
       if (st.resolved.equipment_id) pay.equipment_id = st.resolved.equipment_id;
       if (st.resolved.area) pay.area = st.resolved.area;
