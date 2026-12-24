@@ -95,6 +95,11 @@
     },
     shift: { context: () => call('shift.context', {}) },
     dashboard: { summary: () => call('dashboard.summary', {}) },
+    settings: {
+      get: () => call('settings.get', {}),
+      update: (p) => call('settings.update', p),
+    },
+    cro: { notifications: (p) => call('cro.notifications', p || {}) },
     auth: { changePassword: (p) => call('auth.changePassword', p) },
     logsheet: {
       areasList: () => call('logsheet.areas.list', {}),

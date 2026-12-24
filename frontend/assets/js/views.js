@@ -5,7 +5,8 @@
 
   // ---------- helpers ----------
   function chipBtn(label, active, attrs) { return `<button class="chip ${active ? 'active' : ''}" ${attrs || ''}>${esc(label)}</button>`; }
-  const canEditMaint = () => App.state.user && App.state.user.role === 'MAINTENANCE';
+  const canEditMaint = () => { const r = App.state.user && App.state.user.role; return r === 'MAINTENANCE' || r === 'CRO'; };
+  const isCroUser = () => App.isCro && App.isCro();
   const foOwnsTicket = (t) => {
     const u = App.state.user;
     return !!(u && u.role === 'FO' && t && String(t.reporter_user_id || '') === String(u.user_id || ''));
@@ -22,6 +23,8 @@
   const FO_FILTER_STATUS_MAINT = { key: 'status', label: 'Status', type: 'select', empty: '', options: [{ v: '', l: 'Semua status' }, { v: 'OPEN', l: 'Open' }, { v: 'IN_PROGRESS', l: 'In Progress' }, { v: 'DONE', l: 'Done' }, { v: 'POSTPONED', l: 'Postponed' }, { v: 'CANCELLED', l: 'Cancelled' }, { v: 'SHUTDOWN', l: 'Shutdown' }] };
   const FO_FILTER_STATUS_SH = { key: 'status', label: 'Status', type: 'select', empty: '', options: [{ v: '', l: 'Semua status' }, { v: 'IN_PROGRESS', l: 'In Progress' }, { v: 'DONE', l: 'Done' }, { v: 'POSTPONED', l: 'Postponed' }, { v: 'CANCELLED', l: 'Cancelled' }] };
   const FO_FILTER_DATE = { key: 'date', label: 'Tanggal', type: 'date', empty: '' };
+  const FO_FILTER_SAP = { key: 'sap_no', label: 'No. notifikasi SAP', type: 'segment', empty: '', options: [{ v: '', l: 'Semua' }, { v: 'has', l: 'Sudah ada NO' }, { v: 'missing', l: 'Belum ada NO' }] };
+  const FO_FILTER_SEV = { key: 'sev', label: 'Severitas', type: 'select', empty: '', options: [{ v: '', l: 'Semua' }, { v: 'LOW', l: 'Low' }, { v: 'MEDIUM', l: 'Medium' }, { v: 'HIGH', l: 'High' }, { v: 'CRITICAL', l: 'Critical' }] };
   function areaChip(a) { return `<span class="badge ${a === 'FSF' ? 'b-soft' : a === 'FCF' ? 'b-progress' : 'b-shutdown'}">${esc(a)}</span>`; }
   function ticketRow(t, small) {
     const pc = U.progressClass(t.status);
@@ -31,6 +34,7 @@
       <td class="small">${esc(t.reporter_name)}<div>${U.crewBadge(t.reporter_crew)}</div></td>
       <td>${photoThumb(t.latest_photo_id, t.photos)}</td>
       <td>${U.statusBadge(t.status)}${t.severity ? ` ${U.sevBadge(t.severity)}` : ''}</td>
+      <td class="mono small">${esc(t.sap_notification_no || '—')}</td>
       <td class="col-progress">${U.progressRow(t.progress || 0, pc)}</td>
       <td><button class="btn btn-gold btn-sm">${foOwnsTicket(t) ? 'Progress' : 'Detail'}</button></td></tr>`;
   }
@@ -171,7 +175,7 @@
       <div class="glass card">
         <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(SHF_ID, shf, SHF_FIELDS)}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID</th><th>Judul</th><th>Area / Target</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
-        <tbody>${items.map(shutdownRow).join('') || '<tr><td colspan="6"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
+        <tbody>${items.map(shutdownRow).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
   };
   App.afterRender.shutdown = function () {
     const { sub } = App.parseHash();
@@ -183,25 +187,39 @@
   };
 
   // ---------- maintenance list ----------
-  const mf = { status: '', area: '', date: '', crew: '', sev: '', q: '' };
+  const mf = { status: '', area: '', date: '', crew: '', sev: '', q: '', sap_no: '' };
   const MF_ID = 'fo-maint';
-  const MF_FIELDS = [FO_FILTER_AREA, FO_FILTER_DATE, FO_FILTER_STATUS_MAINT, FO_FILTER_CREW];
+  function maintFilterFields() {
+    const base = [FO_FILTER_AREA, FO_FILTER_DATE, FO_FILTER_STATUS_MAINT, FO_FILTER_CREW, FO_FILTER_SEV];
+    if (isCroUser()) base.push(FO_FILTER_SAP);
+    return base;
+  }
+  function applyTicketFilters(list) {
+    let out = list.slice();
+    if (mf.crew) out = out.filter((x) => x.reporter_crew === mf.crew);
+    if (mf.sev) out = out.filter((x) => x.severity === mf.sev);
+    if (mf.sap_no === 'has') out = out.filter((x) => String(x.sap_notification_no || '').trim());
+    else if (mf.sap_no === 'missing') out = out.filter((x) => !String(x.sap_notification_no || '').trim());
+    if (mf.q) {
+      const q = mf.q.toLowerCase();
+      out = out.filter((x) => [x.ticket_id, x.title, x.param_label, x.reporter_name, x.area, x.pic_maintenance, x.sap_notification_no].join(' ').toLowerCase().includes(q));
+    }
+    return out;
+  }
+  const MF_FIELDS = maintFilterFields();
   let maintTab = 'tiket';
   App.views.maintenance = async () => App.views.maintenanceTab(maintTab);
   App.views.maintenanceTab = async (tab) => {
     const isAdmin = App.isAdmin();
     const apiQ = { area: mf.area || undefined, date: mf.date || undefined, status: mf.status || undefined };
     const tdata = await Api.maintenance.list(apiQ);
-    let list = tdata.tickets || [];
-    if (mf.crew) list = list.filter((t) => t.reporter_crew === mf.crew);
-    if (mf.sev) list = list.filter((t) => t.severity === mf.sev);
-    if (mf.q) { const q = mf.q.toLowerCase(); list = list.filter((t) => [t.ticket_id, t.title, t.param_label, t.reporter_name, t.area, t.pic_maintenance].join(' ').toLowerCase().includes(q)); }
+    let list = applyTicketFilters(tdata.tickets || []);
     if (isAdmin) {
-      return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Daftar tiket finding — filter area kerja, tanggal laporan, dan status. Foto terakhir ditampilkan; hanya FO Maintenance yang mengubah progress.</div></div></div>
+      return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Daftar tiket finding — filter sama dengan FO. Admin hanya melihat; update oleh FO pelapor / Maintenance / CRO.</div></div></div>
         <div class="glass card">
-          <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
-          <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan</th><th>Area / Pelapor</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
-          <tbody>${list.map((t) => `<tr><td><b class="mono small">${esc(t.ticket_id)}</b></td><td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(t.param_label)}</div></td><td>${areaChip(t.area)}<div class="small mt-8">${esc(t.reporter_name)} ${U.crewBadge(t.reporter_crew)}</div><div class="small muted">${esc(U.fmtDate(t.report_date))}</div></td><td>${photoThumb(t.latest_photo_id, t.photos)}</td><td>${U.statusBadge(t.status)}</td><td class="col-progress">${U.progressRow(t.progress || 0, U.progressClass(t.status))}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
+          <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor / SAP…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
+          <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan</th><th>Area / Pelapor</th><th>No. SAP</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
+          <tbody>${list.map((t) => `<tr data-act="open-ticket" data-id="${esc(t.ticket_id)}" style="cursor:pointer"><td><b class="mono small">${esc(t.ticket_id)}</b></td><td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(ticketEquipLabel(t))}</div></td><td>${areaChip(t.area)}<div class="small mt-8">${esc(t.reporter_name)} ${U.crewBadge(t.reporter_crew)}</div><div class="small muted">${esc(U.fmtDate(t.report_date))}</div></td><td class="mono small">${esc(t.sap_notification_no || '—')}</td><td>${photoThumb(t.latest_photo_id, t.photos)}</td><td>${U.statusBadge(t.status)}</td><td class="col-progress">${U.progressRow(t.progress || 0, U.progressClass(t.status))}</td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
     }
     const all = tdata.tickets || [];
     const cnt = { OPEN: 0, IN_PROGRESS: 0, DONE: 0, POSTPONED: 0, CANCELLED: 0, SHUTDOWN: 0 };
@@ -215,14 +233,14 @@
         <div class="small muted">${areaChip(sh.area)} Target: ${esc(U.fmtDate(sh.target_date))} · ${esc(sh.shutdown_window || '—')} · PIC: ${esc(sh.pic_maintenance || '—')}</div>
         <div class="mt-8">${U.progressRow(sh.progress, U.progressClass(sh.status))}</div></div>`).join('');
     return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance &amp; Shutdown</h1><div class="page-sub">Tiket temuan per equipment — FO dapat mengubah progress tiket sendiri; Maintenance mengelola semua tiket.</div></div>
-        ${canEditMaint() ? `<div class="page-head-actions"><div class="seg seg-full"><button class="${!shTab ? 'active' : ''}" data-tab="tiket">Semua Tiket (${all.length})</button><button class="${shTab ? 'active' : ''}" data-tab="shutdown">Antrean Shutdown (${sItems.length})</button></div></div>` : ''}</div>
+        ${(canEditMaint() || isCroUser()) ? `<div class="page-head-actions"><div class="seg seg-full"><button class="${!shTab ? 'active' : ''}" data-tab="tiket">Semua Tiket (${all.length})</button><button class="${shTab ? 'active' : ''}" data-tab="shutdown">Antrean Shutdown (${sItems.length})</button></div></div>` : ''}</div>
       <div class="grid g-4 kpi-grid logsheet-kpi">
         ${kpiMini('Open', cnt.OPEN, 'red')}${kpiMini('In Progress', cnt.IN_PROGRESS, 'blue')}${kpiMini('Done', cnt.DONE, 'green')}${kpiMini('Postponed', cnt.POSTPONED, 'amber')}${kpiMini('Cancelled', cnt.CANCELLED, '')}${kpiMini('Shutdown', cnt.SHUTDOWN, 'purple')}
       </div>
       ${shTab ? `<div class="glass card"><div class="card-title">Antrean Shutdown (${sItems.length} item)</div><div class="grid g-3 mt-12">${shCards || '<div class="empty">Belum ada item shutdown.</div>'}</div></div>` : `
       <div class="glass card">
         <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
-        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Equipment</th><th>Pelapor (Grup)</th><th>Foto Terakhir</th><th>Status</th><th>Progress</th><th>Aksi</th></tr></thead><tbody>${list.map((t) => ticketRow(t)).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada tiket sesuai filter.</div></td></tr>'}</tbody></table></div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Equipment</th><th>Pelapor (Grup)</th><th>Foto Terakhir</th><th>Status</th><th>No. SAP</th><th>Progress</th><th>Aksi</th></tr></thead><tbody>${list.map((t) => ticketRow(t)).join('') || '<tr><td colspan="8"><div class="empty">Tidak ada tiket sesuai filter.</div></td></tr>'}</tbody></table></div>
       </div>`}`;
   };
   function kpiMini(label, val, cls) { return `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${cls === 'red' ? 'var(--open)' : cls === 'green' ? 'var(--done)' : cls === 'blue' ? 'var(--progress)' : cls === 'purple' ? 'var(--shutdown)' : cls === 'amber' ? 'var(--postponed)' : 'inherit'}">${val}</div></div>`; }
@@ -257,13 +275,22 @@
         <div id="tk-condition">${condFields(t)}</div>
         <div class="field"><label>Upload Foto Update (mengganti foto terakhir; riwayat tetap)</label><div class="flex gap-8 flex-wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="tk-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="tk-file2" accept="image/*" hidden></label></div><div id="tk-newphoto" class="photo-grid mt-8"></div></div>
         <button class="btn btn-gold btn-block mt-12" id="tk-save" data-ticket-id="${esc(t.ticket_id)}">${icon('check')} Simpan Update</button></div>`;
-    const form = isMaint ? maintForm : (isFoOwner ? foForm :
-      `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('shield', 15)} Akses Read-only</div><div class="small muted mt-8">Hanya tim Maintenance atau FO pelapor yang dapat memperbarui tiket ini.</div></div>`);
+    const croForm = `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('wrench', 15)} Update Tiket (CRO)</div>
+        <div class="grid g-2 mt-12" style="gap:10px"><div class="field"><label>Discipline</label><select class="input" id="tk-disc"><option value="">— pilih —</option><option value="Mechanic" ${(t.maintenance_discipline || '') === 'Mechanic' ? 'selected' : ''}>Mechanic</option><option value="Instrument" ${(t.maintenance_discipline || '') === 'Instrument' ? 'selected' : ''}>Instrument</option><option value="Electric" ${(t.maintenance_discipline || '') === 'Electric' ? 'selected' : ''}>Electric</option></select></div><div class="field"><label>No. notifikasi SAP</label><input class="input mono" id="tk-sap" value="${esc(t.sap_notification_no || '')}" placeholder="Nomor SAP"></input></div></div>
+        <div class="flex gap-8 flex-wrap mt-8"><button type="button" class="btn btn-soft btn-sm" id="tk-copy-desc">${icon('clipboard', 14)} Salin deskripsi finding</button><button type="button" class="btn btn-soft btn-sm" id="tk-wa" style="background:#25D366;color:#fff;border-color:#1da851">${icon('message', 14)} WhatsApp Grup</button></div>
+        <div class="field mt-12"><label>Status</label><div class="seg" id="tk-status">${statusOpts.map((s) => `<button type="button" class="${t.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
+        <div class="field"><label>Progress: <b class="mono" id="tk-pct">${t.progress || 0}%</b></label><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" id="tk-range" class="w-full" style="width:100%;accent-color:var(--gold-deep)"></div>
+        <div class="grid g-2" style="gap:10px"><div class="field"><label>PIC Maintenance</label><input class="input" id="tk-pic" value="${esc(t.pic_maintenance || '')}"></div><div class="field"><label>Tindak lanjut / catatan</label><input class="input" id="tk-note" placeholder="Contoh: bearing diganti, uji getaran OK"></div></div>
+        <div id="tk-condition">${condFields(t)}</div>
+        <div class="field"><label>Upload Foto Update (mengganti foto terakhir; riwayat tetap)</label><div class="flex gap-8 flex-wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="tk-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="tk-file2" accept="image/*" hidden></label></div><div id="tk-newphoto" class="photo-grid mt-8"></div></div>
+        <button class="btn btn-gold btn-block mt-12" id="tk-save" data-ticket-id="${esc(t.ticket_id)}">${icon('check')} Simpan Update</button></div>`;
+    const form = isCroUser() ? croForm : (isMaint ? maintForm : (isFoOwner ? foForm :
+      `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('shield', 15)} Akses Read-only</div><div class="small muted mt-8">Hanya tim Maintenance, CRO, atau FO pelapor yang dapat memperbarui tiket ini.</div></div>`));
     return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title page-title-sm">${esc(t.ticket_id)} <span class="small muted" style="font-family:var(--font-body)">${esc(t.finding_id)}</span></h1><div class="page-sub">${esc(t.title)}</div></div><div class="page-head-actions"><button class="btn btn-ghost" data-nav="maintenance">${icon('chevron')} Kembali</button></div></div>
       <div class="split-2">
         <div class="stack-col">
           <div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div class="flex gap-8">${areaChip(t.area)}${U.statusBadge(t.status)}${U.sevBadge(t.severity)}</div><span class="small muted">Dibuat ${esc(U.fmtDateTime(t.created_at))}</span></div>
-            <div class="card-title mt-12">${esc(t.title)}</div><div class="small muted mono">${esc(ticketEquipLabel(t))}</div>
+            <div class="card-title mt-12">${esc(t.title)}</div>${f && f.description ? `<div class="small mt-8" id="finding-desc">${esc(f.description)}</div>` : ''}<div class="small muted mono">${esc(ticketEquipLabel(t))}</div>
             <div class="grid g-2 mt-12"><div><div class="small muted">Pelapor</div><b class="small">${esc(t.reporter_name)}</b> ${U.crewBadge(t.reporter_crew)}</div><div><div class="small muted">Slot inspeksi</div><b class="small">${esc(U.fmtDate(t.report_date))} · ${esc(U.curShiftLabel(t.shift))} ${esc(U.typeLabel(t.inspection_type))}</b></div></div>
             ${t.action_plan ? `<div class="mt-12"><div class="small muted">Tindak lanjut</div><div class="small">${esc(t.action_plan)}</div></div>` : ''}
             <div class="mt-12"><div class="flex justify-between small"><span class="muted">Progress</span><b class="mono">${t.progress || 0}%</b></div><div class="mt-8">${U.progress(t.progress || 0, U.progressClass(t.status))}</div></div>
@@ -303,9 +330,34 @@
         const sel = $$('#tk-status button').find((b) => b.classList.contains('active'));
         p = { ticket_id: t.ticket_id, status: status.v || (sel && sel.dataset.v), progress: Number($('#tk-range').value), pic_maintenance: ($('#tk-pic') && $('#tk-pic').value) || '', note: ($('#tk-note') && $('#tk-note').value) || '', action_plan: ($('#tk-note') && $('#tk-note').value) || '', postpone_reason: ($('#tk-postponed-reason') && $('#tk-postponed-reason').value) || '', postpone_until: ($('#tk-postponed-until') && $('#tk-postponed-until').value) || '', cancel_reason: ($('#tk-cancel-reason') && $('#tk-cancel-reason').value) || '' };
         if (p.status === 'SHUTDOWN') { p.target_date = ($('#tk-shutdown-date') && $('#tk-shutdown-date').value) || ''; p.shutdown_window = ''; }
+        if ($('#tk-sap')) p.sap_notification_no = $('#tk-sap').value.trim();
+        if ($('#tk-disc')) p.maintenance_discipline = $('#tk-disc').value;
       }
       if (newPhoto.value) p.photo = newPhoto.value;
       try { await Api.maintenance.update(p); U.toast(foOnly ? 'Progress disimpan' : 'Tiket diupdate', 'ok'); App.state.summary = await Api.dashboard.summary().catch(() => null); App.render(); } catch (e) { U.toast(e.message, 'err'); }
+    };
+
+    const copyDesc = $('#tk-copy-desc'); if (copyDesc) copyDesc.onclick = async () => {
+      const el = $('#finding-desc');
+      const text = el ? el.textContent.trim() : '';
+      try { await navigator.clipboard.writeText(text); U.toast(text ? 'Deskripsi disalin' : 'Tidak ada deskripsi', text ? 'ok' : 'err'); } catch (e) { U.toast('Gagal menyalin', 'err'); }
+    };
+    const waBtn = $('#tk-wa'); if (waBtn) waBtn.onclick = async () => {
+      try {
+        const st = await Api.settings.get();
+        const link = (st.settings && st.settings.wa_group_link) || '';
+        const tpl = (st.settings && st.settings.wa_message_template) || '';
+        const disc = ($('#tk-disc') && $('#tk-disc').value) || 'Mechanic';
+        const sap = ($('#tk-sap') && $('#tk-sap').value.trim()) || '';
+        const descEl = $('#finding-desc');
+        const description = descEl ? descEl.textContent.trim() : '';
+        const message = ($('#tk-note') && $('#tk-note').value.trim()) || '';
+        const body = (tpl || 'Dear {discipline},\n\n{message}\n\n{description}\n\nNO: {sap_no}\nPIC:\n\n@\n\ncc:')
+          .replace(/\{discipline\}/g, disc).replace(/\{message\}/g, message).replace(/\{description\}/g, description).replace(/\{sap_no\}/g, sap);
+        await navigator.clipboard.writeText(body);
+        if (link) window.open(link, '_blank', 'noopener');
+        U.toast(link ? 'Pesan disalin — tempel di grup WhatsApp' : 'Pesan disalin. Atur link grup di Pengaturan (admin).', 'ok');
+      } catch (e) { U.toast(e.message || 'Gagal menyiapkan pesan WA', 'err'); }
     };
     const shLink = $('[data-act="open-shutdown-by-ticket"]'); if (shLink) shLink.onclick = async () => { const s = await Api.shutdown.list({}); const it = (s.items || []).find((x) => x.ticket_id === shLink.dataset.id); if (it) App.go('#/shutdown/' + it.shutdown_id); else U.toast('Item shutdown belum ada', 'err'); };
   };
@@ -464,9 +516,9 @@
     const u = App.state.user; const admin = u.role === 'ADMIN';
     if (params && params.pw) settingsTab = 'profile';
     if (params && params.tab) settingsTab = params.tab;
-    if (!admin && (settingsTab === 'users' || settingsTab === 'templates')) settingsTab = 'profile';
+    if (!admin && (settingsTab === 'users' || settingsTab === 'templates' || settingsTab === 'wa')) settingsTab = 'profile';
     const tabs = [`<button class="${settingsTab === 'profile' ? 'active' : ''}" data-st="profile">Profil &amp; Password</button>`];
-    if (admin) tabs.push(`<button class="${settingsTab === 'users' ? 'active' : ''}" data-st="users">Kelola Akun FO</button>`, `<button class="${settingsTab === 'templates' ? 'active' : ''}" data-st="templates">Template Form</button>`);
+    if (admin) tabs.push(`<button class="${settingsTab === 'users' ? 'active' : ''}" data-st="users">Kelola Akun FO/CRO</button>`, `<button class="${settingsTab === 'wa' ? 'active' : ''}" data-st="wa">WhatsApp</button>`, `<button class="${settingsTab === 'templates' ? 'active' : ''}" data-st="templates">Template Form</button>`);
     let body = '';
     if (settingsTab === 'profile') {
       body = `<div class="glass card" style="max-width:560px"><div class="card-title">Profil Pengguna</div><div class="grid g-2 mt-12"><div><div class="small muted">Nama</div><b>${esc(u.name)}</b></div><div><div class="small muted">ID Badge / Username</div><b class="mono">${esc(u.id_badge)}</b></div><div><div class="small muted">Grup / Crew</div><b>${esc(u.crew || '—')}</b></div><div><div class="small muted">Peran</div><b>${esc(U.roleLabel[u.role] || u.role)}</b></div><div><div class="small muted">Area PIC</div><b>${esc((u.area_pic || []).join(', ') || '—')}</b></div></div>
@@ -478,6 +530,13 @@
         <button class="btn btn-gold mt-16" id="pw-save">${icon('check')} Simpan Password</button>
         <div class="divider"></div>
         <button type="button" class="btn btn-ghost w-full" data-act="logout">${icon('logout')} Keluar dari Akun</button></div>`;
+    } else if (settingsTab === 'wa') {
+      const st = await Api.settings.get();
+      const s = (st && st.settings) || {};
+      body = `<div class="glass card" style="max-width:640px"><div class="card-title">Grup WhatsApp CRO</div><div class="small muted">Link undangan grup WA. Tombol WhatsApp pada tiket menyalin pesan lalu membuka link ini.</div>
+        <div class="field mt-12"><label>Link grup WhatsApp</label><input class="input" id="wa-link" value="${esc(s.wa_group_link || '')}" placeholder="https://chat.whatsapp.com/..."></div>
+        <div class="field"><label>Format pesan ({discipline}, {message}, {description}, {sap_no})</label><textarea class="input" id="wa-tpl" rows="10" style="resize:vertical;font-family:var(--font-mono,monospace);font-size:12px">${esc(s.wa_message_template || '')}</textarea></div>
+        <button class="btn btn-gold mt-12" id="wa-save">${icon('check')} Simpan</button></div>`;
     } else if (settingsTab === 'users') {
       body = await accountsBody();
     } else {
@@ -495,6 +554,7 @@
       if (n !== n2) { U.toast('Password baru tidak sama', 'err'); return; }
       try { const r = await Api.auth.changePassword({ old_password: o, new_password: n }); App.state.user = r.user; U.toast('Password diubah', 'ok'); App.render(); } catch (e) { U.toast(e.message, 'err'); }
     };
+    const waSave = $('#wa-save'); if (waSave) waSave.onclick = async () => { try { await Api.settings.update({ wa_group_link: $('#wa-link').value.trim(), wa_message_template: $('#wa-tpl').value }); U.toast('Pengaturan WA disimpan', 'ok'); } catch (e) { U.toast(e.message, 'err'); } };
     const add = $('#u-add'); if (add) add.onclick = () => openUserForm(null);
     $$('[data-act="u-edit"]').forEach((b) => b.onclick = async () => { const d = await Api.users.list(); openUserForm(d.users.find((x) => x.user_id === b.dataset.id)); });
     $$('[data-act="u-reset"]').forEach((b) => b.onclick = async () => { if (!confirm('Reset password ke "trial" dan wajib ganti saat login?')) return; try { await Api.users.resetPassword({ user_id: b.dataset.id, new_password: 'trial' }); U.toast('Password direset ke trial', 'ok'); } catch (e) { U.toast(e.message, 'err'); } });
@@ -503,13 +563,13 @@
   App.afterRender.foAccounts = () => { App.afterRender.settings(); };
   async function accountsBody() {
     const data = await Api.users.list(); const all = data.users || [];
-    const users = all.filter((x) => x.role === 'FO');
+    const users = all.filter((x) => x.role === 'FO' || x.role === 'CRO');
     const rows = users.map((x) => {
       const isDefaultTrial = String(x.username || '').toLowerCase() === 'trial';
-      return `<tr><td><b class="small">${esc(x.name)}</b></td><td class="mono small">${esc(x.id_badge)}</td><td>${U.crewBadge(x.crew)}</td><td class="small">${esc((x.area_pic || []).join(', ') || '—')}</td><td>${x.active === false ? '<span class="badge b-cancelled">Nonaktif</span>' : '<span class="badge b-done">Aktif</span>'}</td><td><button class="btn btn-soft btn-sm" data-act="u-edit" data-id="${esc(x.user_id)}">Ubah</button> <button class="btn btn-ghost btn-sm" data-act="u-reset" data-id="${esc(x.user_id)}">Reset PW</button>${isDefaultTrial ? '' : ` <button class="btn btn-ghost btn-sm" style="color:var(--danger)" data-act="u-delete" data-id="${esc(x.user_id)}">${icon('trash', 14)} Hapus</button>`}</td></tr>`;
+      return `<tr><td><b class="small">${esc(x.name)}</b></td><td class="mono small">${esc(x.id_badge)}</td><td>${U.crewBadge(x.crew)}</td><td class="small">${esc(U.roleLabel[x.role] || x.role)}</td><td class="small">${esc((x.area_pic || []).join(', ') || '—')}</td><td>${x.active === false ? '<span class="badge b-cancelled">Nonaktif</span>' : '<span class="badge b-done">Aktif</span>'}</td><td><button class="btn btn-soft btn-sm" data-act="u-edit" data-id="${esc(x.user_id)}">Ubah</button> <button class="btn btn-ghost btn-sm" data-act="u-reset" data-id="${esc(x.user_id)}">Reset PW</button>${isDefaultTrial ? '' : ` <button class="btn btn-ghost btn-sm" style="color:var(--danger)" data-act="u-delete" data-id="${esc(x.user_id)}">${icon('trash', 14)} Hapus</button>`}</td></tr>`;
     }).join('');
-    return `<div class="glass card"><div class="page-head" style="margin-bottom:12px"><div class="grow min-w-0"><div class="card-title">Kelola Akun FO</div><div class="small muted">Daftar akun Field Operator (username = ID badge). Akun admin tidak termasuk di sini dan akun FO trial default tidak dapat dihapus.</div></div><div class="page-head-actions"><button class="btn btn-gold btn-sm" id="u-add">${icon('plus')} Tambah Akun FO</button></div></div>
-        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>Nama</th><th>ID Badge / Username</th><th>Grup</th><th>Area PIC</th><th>Aktif</th><th>Aksi</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="small muted">Belum ada akun FO.</td></tr>'}</tbody></table></div></div>`;
+    return `<div class="glass card"><div class="page-head" style="margin-bottom:12px"><div class="grow min-w-0"><div class="card-title">Kelola Akun FO / CRO</div><div class="small muted">Daftar akun Field Operator & CRO (username = ID badge). Akun admin tidak termasuk di sini dan akun FO trial default tidak dapat dihapus.</div></div><div class="page-head-actions"><button class="btn btn-gold btn-sm" id="u-add">${icon('plus')} Tambah Akun FO</button></div></div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>Nama</th><th>ID Badge / Username</th><th>Grup</th><th>Peran</th><th>Area PIC</th><th>Aktif</th><th>Aksi</th></tr></thead><tbody>${rows || '<tr><td colspan="7" class="small muted">Belum ada akun FO.</td></tr>'}</tbody></table></div></div>`;
   }
   App.views.foAccounts = async () => `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Kelola Akun FO</h1><div class="page-sub">Tambah, ubah, reset password, atau hapus akun Field Operator. Akun ini dipakai FO untuk login dan memindai QR inspeksi.</div></div></div>` + await accountsBody();
 
@@ -520,15 +580,16 @@
       <div class="field"><label>Nama lengkap</label><input class="input" id="uf-name" value="${esc(u.name)}"></div>
       <div class="field"><label>ID Badge (username)</label><input class="input mono" id="uf-badge" value="${esc(u.id_badge)}" ${isNew ? '' : 'disabled'}></div>
       <div class="field"><label>Grup / Crew</label><div class="seg" id="uf-crew">${['A', 'B', 'C'].map((c) => `<button type="button" class="${u.crew === c ? 'active' : ''}" data-v="${c}">Grup ${c}</button>`).join('')}</div></div>
-      <div class="field"><label>Peran</label><input class="input" value="Field Operator (FO)" disabled></div>
+      <div class="field"><label>Peran</label><div class="seg" id="uf-role"><button type="button" class="${(u.role || 'FO') === 'FO' ? 'active' : ''}" data-v="FO">FO</button><button type="button" class="${u.role === 'CRO' ? 'active' : ''}" data-v="CRO">CRO</button></div></div>
       <div class="field"><label>Area PIC (Field Operator)</label><div class="flex gap-8">${['FSF', 'FCF', 'GH'].map((a) => `<label class="chip ${(u.area_pic || []).includes(a) ? 'active' : ''}" style="cursor:pointer"><input type="checkbox" class="uf-area" value="${a}" ${(u.area_pic || []).includes(a) ? 'checked' : ''} style="accent-color:var(--gold-deep)"> ${a}</label>`).join('')}</div></div>
       <div class="field"><label><input type="checkbox" id="uf-active" ${u.active === false ? '' : 'checked'} style="accent-color:var(--gold-deep)"> Akun aktif</label></div>
       ${isNew ? '<div class="demo-hint">Password awal: <b class="mono">trial</b> — pengguna wajib menggantinya saat login pertama.</div>' : ''}
       <button class="btn btn-gold btn-block mt-16" id="uf-save">${icon('check')} Simpan</button>`);
-    const st = { crew: u.crew || 'A' };
+    const st = { crew: u.crew || 'A', role: u.role || 'FO' };
     $$('#uf-crew button', root).forEach((b) => b.onclick = () => { $$('#uf-crew button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); st.crew = b.dataset.v; });
+    $$('#uf-role button', root).forEach((b) => b.onclick = () => { $$('#uf-role button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); st.role = b.dataset.v; });
     $('#uf-save', root).onclick = async () => {
-      const p = { name: $('#uf-name', root).value.trim(), crew: st.crew, role: 'FO', area_pic: $$('.uf-area:checked', root).map((i) => i.value), active: $('#uf-active', root).checked };
+      const p = { name: $('#uf-name', root).value.trim(), crew: st.crew, role: st.role || 'FO', area_pic: $$('.uf-area:checked', root).map((i) => i.value), active: $('#uf-active', root).checked };
       try {
         if (isNew) { p.id_badge = $('#uf-badge', root).value.trim(); p.username = p.id_badge; if (!p.name || !p.id_badge) throw new Error('Nama dan ID badge wajib diisi'); await Api.users.create(p); }
         else { p.user_id = u.user_id; await Api.users.update(p); }

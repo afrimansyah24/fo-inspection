@@ -404,21 +404,42 @@
     // user changed section pill → save last_section silently
     const secPills = $$('.sec-pill'); secPills.forEach((p) => p.addEventListener('click', () => { if (ctx.canEdit) saveDraft(true); }));
 
+
+    function confirmSubmitModal(message) {
+      return new Promise((resolve) => {
+        const root = Registry.overlayModal(
+          `<div class="modal-head"><div class="card-title">Konfirmasi Submit</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${U.icon('x')}</button></div>
+          <p class="small" style="margin:12px 0 0;line-height:1.5">${esc(message)}</p>
+          <div class="flex gap-8 mt-16">
+            <button type="button" class="btn btn-ghost grow" id="sub-cancel">Batal</button>
+            <button type="button" class="btn btn-gold grow" id="sub-ok">Ya, Submit</button>
+          </div>`,
+          () => resolve(false)
+        );
+        const done = (v) => { root.innerHTML = ''; resolve(v); };
+        $('#sub-cancel', root).onclick = () => done(false);
+        $('#sub-ok', root).onclick = () => done(true);
+      });
+    }
     async function submitReport() {
       if (ctx.dirty) { const ok = await saveDraft(true); if (!ok) return; }
       else if (ctx.canEdit) { await saveDraft(true); }
       const c = computeCounts(report, tpl);
       const msg = c.filled < c.total ? `Masih ada ${c.total - c.filled} parameter yang belum diisi. Tetap submit ${U.typeLabel(report.inspection_type)}?` : `Submit laporan ${report.area} · ${U.typeLabel(report.inspection_type)} sekarang? Setelah submit, laporan terkunci.`;
-      if (!confirm(msg)) return;
+      const ok = await confirmSubmitModal(msg);
+      if (!ok) return;
+      const btn = $$('[data-act="submit"]')[0];
+      const prev = btn ? btn.innerHTML : '';
+      if (btn) { btn.disabled = true; btn.textContent = 'Mengirim…'; }
       try {
         const u = App.state.user;
         if (u && u.role === 'FO') await U.assertFoShiftLive(report.report_date, report.shift);
-        const data = await Api.reports.saveDraft({ report_id: report.report_id, values: report.values, notes: report.notes, note_bottom: report.note_bottom, last_section: report.last_section });
-        const res = await Api.reports.submit({ report_id: report.report_id });
+        await Api.reports.submit({ report_id: report.report_id });
         clearScratch(report.report_id); U.toast('Laporan berhasil di-submit', 'ok');
         if (App.invalidateSummary) App.invalidateSummary();
-        App.go('#/reports/' + report.report_id);
+        App.go('#/start');
       } catch (e) { U.toast(e.message, 'err'); }
+      finally { if (btn) { btn.disabled = false; btn.innerHTML = prev; } }
     }
     // auto-save when leaving
     window.onbeforeunload = () => { if (ctx.dirty && ctx.canEdit) { saveScratch(report); saveDraft(true); } };
@@ -479,7 +500,7 @@
   }
   function photoTile(ph, i) {
     const url = U.photoUrl(ph);
-    return `<div class="photo-tile"><img src="${esc(url)}" alt="foto"><button type="button" class="btn btn-ghost btn-sm photo-rm" data-rm-photo="${i}" aria-label="Hapus">${icon('x', 14)}</button></div>`;
+    return `<div class="photo-tile"><img src="${esc(url)}" alt="foto" ${U.photoImgAttrs}><button type="button" class="btn btn-ghost btn-sm photo-rm" data-rm-photo="${i}" aria-label="Hapus">${icon('x', 14)}</button></div>`;
   }
   function bindPhotoRemove(root, containerId, getPhotos, redraw) {
     const box = typeof containerId === 'string' ? $('#' + containerId, root) : containerId;
@@ -540,7 +561,7 @@
             <div class="flex gap-8 mt-4">${U.sevBadge(f.severity)}<span class="mono small muted">${esc(f.ticket_id || '')}</span></div></div>
           </div>
           <div class="small muted mt-4">${esc(U.fmtDateTime(f.found_at))}</div>
-          ${(f.photos || []).length ? `<div class="photo-grid mt-8" style="grid-template-columns:repeat(auto-fill,minmax(72px,1fr))">${(f.photos || []).slice(0, 4).map((ph) => `<div class="photo-tile"><img src="${esc(U.photoUrl(ph))}" alt="foto"></div>`).join('')}</div>` : ''}
+          ${(f.photos || []).length ? `<div class="photo-grid mt-8" style="grid-template-columns:repeat(auto-fill,minmax(72px,1fr))">${(f.photos || []).slice(0, 4).map((ph) => { const u = U.photoUrl(ph); return u ? `<div class="photo-tile"><img src="${esc(u)}" alt="foto" ${U.photoImgAttrs}></div>` : ''; }).join('')}</div>` : ''}
           <div class="mt-8 flex gap-8 wrap"><button type="button" class="btn btn-ghost btn-sm" data-fnd-edit="${esc(f.finding_id)}">Edit</button>
           <button type="button" class="btn btn-soft btn-sm" data-nav-ticket="${esc(f.ticket_id)}">Maintenance</button></div>
         </div>`).join('') : '<span class="small muted">Belum ada finding untuk equipment ini.</span>';
@@ -632,5 +653,5 @@
     } catch (e) { State.findings = State.findings || []; }
   }
 
-  window.openPhotoViewer = (url) => { const root = $('#overlay-root'); root.innerHTML = `<div class="modal-back open" data-close="backdrop" style="z-index:120"><div class="modal" style="max-width:820px;background:#0B1C30;border:1px solid rgba(255,255,255,.15)"><img class="photo-big" src="${esc(url)}" alt="Foto"><div class="flex justify-end mt-12"><button class="btn btn-ghost" data-close="1">Tutup</button></div></div></div>`; bindOverlayClose(root); };
+  window.openPhotoViewer = (url) => { const root = $('#overlay-root'); root.innerHTML = `<div class="modal-back open" data-close="backdrop" style="z-index:120"><div class="modal" style="max-width:820px;background:#0B1C30;border:1px solid rgba(255,255,255,.15)"><img class="photo-big" src="${esc(url)}" alt="Foto" ${U.photoImgAttrs}><div class="flex justify-end mt-12"><button class="btn btn-ghost" data-close="1">Tutup</button></div></div></div>`; bindOverlayClose(root); };
 })();

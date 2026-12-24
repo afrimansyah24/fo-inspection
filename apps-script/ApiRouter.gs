@@ -49,6 +49,8 @@ var ApiRouter_ = (function () {
     'shift.context': true,
     'reports.forPdf': true,
     'workbook.data': true,
+    'settings.get': true,
+    'cro.notifications': true,
   };
   var PUBLIC = { 'auth.login': true };
 
@@ -485,6 +487,9 @@ var ApiRouter_ = (function () {
       var t = db.tickets.find(function (t) { return t.ticket_id === fnd.ticket_id; });
       fnd.ticket_status = t ? t.status : null;
       fnd.ticket_progress = t ? t.progress : 0;
+      if (fnd.photos && fnd.photos.length) {
+        fnd.photos = Photos_.normalizeList(fnd.photos, u.name || 'System').filter(function (p) { return p; });
+      }
     });
     return { findings: list.sort(function (a, b) { return (b.found_at || '').localeCompare(a.found_at || ''); }) };
   };
@@ -517,7 +522,7 @@ var ApiRouter_ = (function () {
       severity: p.severity || 'MEDIUM', report_date: r.report_date, shift: r.shift, inspection_type: r.inspection_type,
       status: 'OPEN', progress: 0, pic_maintenance: '', action_plan: p.action_plan || '', notes: '',
       postpone_reason: '', postpone_until: '', cancel_reason: '', latest_photo_id: photos.length ? photos[photos.length - 1].photo_id : null,
-      photos: photos, source: 'FO', created_at: nowIso(), updated_at: nowIso(), updated_by: cur.name,
+      sap_notification_no: '', maintenance_discipline: '', photos: photos, source: 'FO', created_at: nowIso(), updated_at: nowIso(), updated_by: cur.name,
       updates: [{ update_id: uid('UPD'), at: nowIso(), by_name: 'System', old_status: 'NEW', new_status: 'OPEN', progress: 0, note: 'Tiket dibuat otomatis dari finding FO', photo: null, source: 'system' }],
     };
     db.findings.push(fnd); db.tickets.push(ticket);
@@ -560,6 +565,8 @@ var ApiRouter_ = (function () {
     if (f.crew) list = list.filter(function (t) { return t.reporter_crew === f.crew; });
     if (f.date) list = list.filter(function (t) { return t.report_date === f.date; });
     if (f.sev) list = list.filter(function (t) { return t.severity === f.sev; });
+    if (f.sap_no === 'has') list = list.filter(function (t) { return String(t.sap_notification_no || '').trim(); });
+    else if (f.sap_no === 'missing') list = list.filter(function (t) { return !String(t.sap_notification_no || '').trim(); });
     return { tickets: list.sort(function (a, b) { return (b.updated_at || '').localeCompare(a.updated_at || ''); }) };
   };
   handlers['maintenance.get'] = function (db, u, p) {
@@ -593,7 +600,7 @@ var ApiRouter_ = (function () {
       Db_.audit('maintenance.update', cur.name, 'ticket', t.ticket_id, 'FO progress');
       return { ticket: t, shutdown: null };
     }
-    Auth_.needRole(cur, 'MAINTENANCE');
+    Auth_.needRole(cur, 'MAINTENANCE', 'CRO');
     var old = t.status; var st = p.status || t.status;
     var prog = p.progress !== undefined ? Number(p.progress) : t.progress;
     if (st === 'DONE') prog = 100; if (st === 'OPEN') prog = 0;
@@ -601,6 +608,8 @@ var ApiRouter_ = (function () {
     if (p.pic_maintenance !== undefined) t.pic_maintenance = p.pic_maintenance;
     if (p.note !== undefined) t.notes = p.note;
     if (p.action_plan !== undefined) t.action_plan = p.action_plan;
+    if (p.sap_notification_no !== undefined) t.sap_notification_no = String(p.sap_notification_no || '').trim();
+    if (p.maintenance_discipline !== undefined) t.maintenance_discipline = String(p.maintenance_discipline || '').trim();
     if (p.postpone_reason !== undefined) t.postpone_reason = p.postpone_reason;
     if (p.postpone_until !== undefined) t.postpone_until = p.postpone_until;
     if (p.cancel_reason !== undefined) t.cancel_reason = p.cancel_reason;
@@ -648,7 +657,7 @@ var ApiRouter_ = (function () {
     return { items: list.sort(function (a, b) { return (b.updated_at || '').localeCompare(a.updated_at || ''); }) };
   };
   handlers['shutdown.update'] = function (db, cur, p) {
-    Auth_.needRole(cur, 'MAINTENANCE');
+    Auth_.needRole(cur, 'MAINTENANCE', 'CRO');
     var sh = db.shutdown.find(function (x) { return x.shutdown_id === p.shutdown_id; });
     if (!sh) throw new Error('Item shutdown tidak ditemukan');
     var old = sh.status; var st = p.status || sh.status;
@@ -679,6 +688,35 @@ var ApiRouter_ = (function () {
     return handlers['maintenance.update'](db, cur, { ticket_id: p.ticket_id, status: 'SHUTDOWN', note: p.note || 'Dikerjakan saat shutdown', target_date: p.target_date, shutdown_window: p.shutdown_window });
   };
 
+
+  handlers['settings.get'] = function (db, u) {
+    var s = db.settings || {};
+    return {
+      settings: {
+        wa_group_link: s.wa_group_link || '',
+        wa_message_template: s.wa_message_template || '',
+        shift_day: s.shift_day || '',
+        shift_night: s.shift_night || '',
+      },
+    };
+  };
+  handlers['settings.update'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    db.settings = db.settings || {};
+    if (p.wa_group_link !== undefined) db.settings.wa_group_link = String(p.wa_group_link || '').trim();
+    if (p.wa_message_template !== undefined) db.settings.wa_message_template = String(p.wa_message_template || '');
+    Db_.audit('settings.update', cur.name, 'settings', 'global', '');
+    return { settings: db.settings };
+  };
+  handlers['cro.notifications'] = function (db, u, f) {
+    Auth_.needRole(u, 'CRO', 'ADMIN');
+    f = f || {};
+    var since = String(f.since || '');
+    var list = db.findings.slice().filter(function (x) {
+      return !since || (x.found_at || '') > since;
+    }).sort(function (a, b) { return (a.found_at || '').localeCompare(b.found_at || ''); });
+    return { findings: list, server_time: nowIso() };
+  };
   handlers['dashboard.summary'] = function (db, u) {
     var today = todayStr();
     var slots = db.reports.filter(function (r) { return r.report_date === today; });

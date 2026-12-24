@@ -127,6 +127,8 @@
     user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6"/>',
     clipboard: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4h6v3H9zM9 11h6M9 15h4"/>',
     shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
+    activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
+    message: '<path d="M21 11.5a8.4 8.4 0 01-1.9 5.4 8.5 8.5 0 01-6.6 3.1 8.4 8.4 0 01-5.4-1.9L3 21l1.9-4.1A8.4 8.4 0 013 11.5 8.5 8.5 0 0111.5 3 8.4 8.4 0 0116.9 4.9 8.5 8.5 0 0121 11.5z"/>',
   };
   U.icon = (n, size) => `<svg width="${size || 18}" height="${size || 18}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
@@ -183,7 +185,24 @@
     img.src = url;
   });
 
-  U.photoUrl = (p) => (p && (p.url || p.dataUrl || p.data_url)) || '';
+  U.drivePhotoId = (p) => {
+    if (!p) return '';
+    if (p.drive_file_id) return String(p.drive_file_id);
+    const raw = p.url || p.data_url || p.dataUrl || '';
+    const m1 = /[?&]id=([^&]+)/.exec(raw);
+    if (m1) return m1[1];
+    const m2 = /\/d\/([a-zA-Z0-9_-]+)/.exec(raw);
+    return m2 ? m2[1] : '';
+  };
+  U.photoUrl = (p) => {
+    if (!p) return '';
+    const raw = p.url || p.dataUrl || p.data_url || '';
+    const fid = U.drivePhotoId(p);
+    if (fid) return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fid)}&sz=w1200`;
+    if (raw.startsWith('data:') && raw.length < 256) return '';
+    return raw;
+  };
+  U.photoImgAttrs = 'referrerpolicy="no-referrer" loading="lazy" decoding="async"';
 
   // ---------- report value helpers ----------
   // A leaf is either the row itself or one of its subrows.
@@ -265,7 +284,7 @@
   U.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
   U.uid = (prefix) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`.toUpperCase();
   U.crewBadge = (c) => c ? `<span class="badge b-neutral">Grup ${U.esc(c)}</span>` : '';
-  U.roleLabel = { FO: 'Field Operator', SUPERVISOR: 'Supervisor', MAINTENANCE: 'Maintenance', ADMIN: 'Admin' };
+  U.roleLabel = { FO: 'Field Operator', SUPERVISOR: 'Supervisor', MAINTENANCE: 'Maintenance', CRO: 'CRO', ADMIN: 'Admin' };
 
   // ---------- filter compact (ikon pop-up) ----------
   const _filterPanels = {};
@@ -320,6 +339,23 @@
       if (onApply) onApply();
     };
     U.$('#fp-apply', root).onclick = () => { collect(); root.innerHTML = ''; if (onApply) onApply(); };
+  };
+
+  U.croPlayNotify = () => {
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      [880, 660].forEach((freq, i) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = "sine"; o.frequency.value = freq;
+        g.gain.value = 0.12;
+        o.connect(g); g.connect(ctx.destination);
+        const t0 = ctx.currentTime + i * 0.38;
+        o.start(t0); o.stop(t0 + 0.28);
+      });
+    } catch (e) {}
   };
 
   window.U = U;

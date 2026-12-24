@@ -23,6 +23,20 @@
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
   ];
 
+  const CRO_NAV = [
+    { route: 'dashboard', label: 'Beranda', icon: 'home' },
+    { route: 'findings', label: 'Finding', icon: 'search', countKey: 'openFindings' },
+    { route: 'maintenance', label: 'Maintenance', icon: 'wrench' },
+    { route: 'shutdown', label: 'Shutdown', icon: 'power', countKey: 'shutdown' },
+    { route: 'pdf', label: 'Download PDF', icon: 'download' },
+    { route: 'settings', label: 'Pengaturan', icon: 'settings' },
+  ];
+  const CRO_TABS = [
+    { route: 'dashboard', label: 'Beranda', icon: 'home' },
+    { route: 'findings', label: 'Finding', icon: 'search' },
+    { route: 'maintenance', label: 'Maint.', icon: 'wrench' },
+    { route: 'shutdown', label: 'Shutdown', icon: 'power' },
+  ];
   const ADMIN_NAV = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'logsheet', label: 'Kelola Logsheet', icon: 'list' },
@@ -33,11 +47,23 @@
     { route: 'settings', label: 'Pengaturan', icon: 'settings' },
   ];
   // Admin tidak melakukan inspeksi; hanya lihat maintenance/shutdown + kelola data.
-  App.navForRole = (u) => (u && u.role === 'ADMIN') ? ADMIN_NAV.slice() : App.nav.slice();
+  App.navForRole = (u) => {
+    if (!u) return App.nav.slice();
+    if (u.role === 'ADMIN') return ADMIN_NAV.slice();
+    if (u.role === 'CRO') return CRO_NAV.slice();
+    return App.nav.slice();
+  };
+  App.tabsForRole = (u) => {
+    if (u && u.role === 'CRO') return CRO_TABS.slice();
+    return App.tabs.slice();
+  };
 
   App.isAdmin = () => App.state.user && App.state.user.role === 'ADMIN';
+  App.isCro = () => App.state.user && App.state.user.role === 'CRO';
+  App.isFo = () => App.state.user && App.state.user.role === 'FO';
   const ADMIN_ONLY_ROUTES = ['logsheet', 'foAccounts'];
   const ADMIN_BLOCKED_ROUTES = ['start', 'form', 'reports', 'findings', 'ticket'];
+  const CRO_BLOCKED_ROUTES = ['start', 'form', 'reports'];
 
   // ---------- routing ----------
   App.parseHash = () => {
@@ -63,7 +89,7 @@
   function sidebarHtml(route) {
     const c = App.counts(); const u = App.state.user;
     return `<aside class="sidebar glass" style="background:rgba(255,255,255,.66)">
-      <div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.8" alt="AMMAN"><span>FO Inspection</span></div>
+      <div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.9" alt="AMMAN"><span>FO Inspection</span></div>
       ${App.navForRole(u).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span>${n.countKey && c[n.countKey] ? `<span class="count ${n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : ''}">${c[n.countKey]}</span>` : ''}</button>`).join('')}
       <div class="nav-spacer"></div>
       ${userBlock(u)}
@@ -73,7 +99,7 @@
   }
   function bottomTabs(route) {
     const active = route === 'form' ? 'start' : route;
-    return App.tabs.map((t) => t.plus
+    return App.tabsForRole(App.state.user).map((t) => t.plus
       ? `<button data-nav="${t.route}" aria-label="Mulai Inspeksi"><span class="bt-plus">${icon('plus', 24)}</span></button>`
       : `<button class="${active === t.route ? 'active' : ''}" data-nav="${t.route}">${icon(t.icon, 20)}<span>${t.label}</span></button>`).join('');
   }
@@ -87,7 +113,7 @@
   };
   function openDrawer() {
     const route = App.state.route;
-    const d = $('#drawer'); d.innerHTML = `<div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.8" alt="AMMAN"><span>FO Inspection</span></div>
+    const d = $('#drawer'); d.innerHTML = `<div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.9" alt="AMMAN"><span>FO Inspection</span></div>
       ${App.navForRole(App.state.user).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span></button>`).join('')}
       <div class="nav-spacer"></div>${userBlock(App.state.user)}
       <button class="btn btn-ghost mt-8" data-act="logout">${icon('logout')} Keluar</button>`;
@@ -118,7 +144,7 @@
     const root = $('#app');
     root.innerHTML = `<div class="login-wrap"><div class="login-card">
       <section class="login-left">
-        <div class="login-logo-wrap"><img class="login-logo" src="assets/img/logo-amman.png?v=1.3.8" alt="AMMAN"></div>
+        <div class="login-logo-wrap"><img class="login-logo" src="assets/img/logo-amman.png?v=1.3.9" alt="AMMAN"></div>
         <div class="small" style="color:#B9C7DB">PT Amman Mineral Nusa Tenggara</div>
         <span class="badge b-gold" style="width:max-content">● Double Flash Smelter</span>
         <h1>Digitalisasi Inspeksi Field Operator</h1>
@@ -141,7 +167,7 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
         </form>
-        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login. Draft laporan tetap tersimpan di server untuk akun Anda.</span><span class="mono">v1.3.8</span></div>
+        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login. Draft laporan tetap tersimpan di server untuk akun Anda.</span><span class="mono">v1.4.0</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#login-form').onsubmit = async (e) => {
@@ -166,7 +192,26 @@
     if (!App.state.user) return;
     try { App.state.summary = await Api.dashboard.summary(); } catch (e) { App.state.summary = null; }
     App.state.booted = true;
+    if (App.isCro()) App.croPollStart();
   };
+  App._croSince = '';
+  App.croPollStart = () => {
+    if (!App.isCro() || App._croPollTimer) return;
+    const tick = async () => {
+      if (!App.state.user || !App.isCro()) return;
+      try {
+        const data = await Api.cro.notifications({ since: App._croSince || '' });
+        const list = data.findings || [];
+        if (App._croSince && list.length) { U.croPlayNotify(); U.toast('Finding baru: ' + list.length + ' temuan dari FO', 'ok'); }
+        const last = list[list.length - 1];
+        if (last && last.found_at) App._croSince = last.found_at;
+        else if (!App._croSince && data.server_time) App._croSince = data.server_time;
+      } catch (e) {}
+    };
+    tick();
+    App._croPollTimer = setInterval(tick, 28000);
+  };
+
 
   App._renderGen = 0;
   function isSubRoute(route, sub) {
@@ -178,7 +223,7 @@
     const topMeta = u.crew ? `Grup ${esc(u.crew)}` : esc(U.roleLabel[u.role] || u.role);
     return `<div class="mobile-top">${isSub
       ? `<button class="btn btn-ghost btn-icon" data-act="back" aria-label="Kembali">${icon('chevron')}</button><div class="grow min-w-0"><b class="mobile-top-title">${esc(App.state.title || 'AMMAN FO Inspection')}</b></div>`
-      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.8" alt="AMMAN"><div class="grow min-w-0"><b class="mobile-top-title">FO Inspection</b><div class="small muted text-ellipsis">${esc(topName)} · ${topMeta}</div></div>`}</div>`;
+      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.9" alt="AMMAN"><div class="grow min-w-0"><b class="mobile-top-title">FO Inspection</b><div class="small muted text-ellipsis">${esc(topName)} · ${topMeta}</div></div>`}</div>`;
   }
   function pageSkeleton() {
     return `<div class="page-skeleton" aria-hidden="true"><div class="sk-line skeleton"></div><div class="sk-block skeleton"></div><div class="sk-line skeleton" style="width:42%;max-width:200px"></div><div class="sk-block skeleton" style="height:88px"></div></div>`;
@@ -243,6 +288,11 @@
     }
     if (ADMIN_BLOCKED_ROUTES.indexOf(route) >= 0 && App.isAdmin()) {
       U.toast('Akun admin tidak mengerjakan inspeksi. Gunakan menu Kelola Logsheet / Kelola Akun FO.', 'err');
+      App.go('#/dashboard');
+      return;
+    }
+    if (CRO_BLOCKED_ROUTES.indexOf(route) >= 0 && App.isCro()) {
+      U.toast('Akun CRO tidak melakukan inspeksi. Gunakan menu Maintenance & Finding.', 'err');
       App.go('#/dashboard');
       return;
     }
@@ -320,7 +370,23 @@
   };
 
   // ---------- dashboard ----------
+
+  App.views.dashboardCro = async () => {
+    const u = App.state.user;
+    const s = App.state.summary || await Api.dashboard.summary();
+    const hour = new Date().getHours();
+    const greet = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 19 ? 'Selamat Sore' : 'Selamat Malam';
+    const st = (s.kpi && s.kpi.statuses) || {};
+    const recent = (s.recent || []).map((tk) => ticketMini(tk)).join('') || '<div class="empty">Belum ada tiket maintenance.</div>';
+    const kpi = (label, val, col) => `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${col}">${val}</div></div>`;
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Pantau temuan FO, isi nomor notifikasi SAP, update progress, dan kirim pesan ke grup WhatsApp.</div></div>
+      <div class="page-head-actions"><span class="badge b-soft">${icon('clock', 13)} CRO</span></div></div>
+      <div class="grid g-4 kpi-grid logsheet-kpi">${kpi('Open', st.OPEN || 0, 'var(--open)')}${kpi('In Progress', st.IN_PROGRESS || 0, 'var(--progress)')}${kpi('Done', st.DONE || 0, 'var(--done)')}${kpi('Shutdown', st.SHUTDOWN || 0, 'var(--shutdown)')}</div>
+      <div class="glass card"><div class="card-title">Tiket terbaru</div><div class="stack-col mt-12">${recent}</div>
+        <button class="btn btn-gold btn-block mt-12" data-nav="maintenance">${icon('wrench')} Buka Maintenance</button></div>`;
+  };
   App.views.dashboard = async () => {
+    if (App.isCro()) return App.views.dashboardCro();
     const u = App.state.user; const s = App.state.summary || await Api.dashboard.summary();
     const hour = new Date().getHours(); const greet = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 19 ? 'Selamat Sore' : 'Selamat Malam';
     const c = s.kpi; const shift = U.currentShift(); const today = U.shiftWorkDate();
