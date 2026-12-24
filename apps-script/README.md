@@ -14,6 +14,8 @@
 | `Logsheet.gs` | Master area/equipment/parameter + QR |
 | `LogsheetSeed.gs` | Data seed legacy FSF/FCF/GH |
 | `InspectionExport.gs` | Sheet **InspectionLog** saat submit |
+| `FoWorkbookMap.gs` | Peta sel F/G per `param_id` (dari template Excel) |
+| `ShiftWorkbookExport.gs` | 3 lembar inspeksi FO + **Filter Laporan** + auto isi saat submit |
 
 **Jangan upload `logsheet_seed.json` ke Apps Script** — file `.json` di root project dianggap manifes (error kolom FSF/FCF/GH). Seed sudah ada di `LogsheetSeed.gs`.
 

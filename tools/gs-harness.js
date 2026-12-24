@@ -19,6 +19,10 @@ class Sheet {
   appendRow(arr) { this.rows.push(arr.slice()); }
   deleteRow(n) { this.rows.splice(n - 1, 1); }
   setFrozenRows() {}
+  hideSheet() {}
+  clear() { this.rows = []; }
+  clearContents() { this.rows = []; }
+  setColumnWidth() {}
   getRange(rowArg, colArg, numRowsArg, numColsArg) {
     const sheet = this;
     const row = rowArg, col = colArg;
@@ -60,6 +64,19 @@ class Sheet {
         }
         return this;
       },
+      getValue() {
+        const v = sheet.rows[row - 1];
+        return v && v[col - 1] !== undefined ? v[col - 1] : '';
+      },
+      setValue(val) {
+        const idx = row - 1;
+        if (!sheet.rows[idx]) sheet.rows[idx] = [];
+        sheet.rows[idx][col - 1] = val;
+        return this;
+      },
+      setColumnWidth() { return this; },
+      setDataValidation() { return this; },
+      clear() { sheet.rows = []; return this; },
     };
   }
 }
@@ -81,6 +98,13 @@ const sandbox = {
   SpreadsheetApp: {
     create(name) { const s = new Spreadsheet(name); spreadsheets[s.getId()] = s; return s; },
     openById(id) { if (!spreadsheets[id]) throw new Error('Spreadsheet tidak ditemukan: ' + id); return spreadsheets[id]; },
+    newDataValidation() {
+      return {
+        requireValueInList() { return this; },
+        setAllowInvalid() { return this; },
+        build() { return {}; },
+      };
+    },
   },
   PropertiesService: {
     getScriptProperties() { return { getProperty: (k) => props[k] || null, setProperty: (k, v) => { props[k] = v; } }; },
@@ -106,7 +130,7 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 
-const files = ['Config.gs', 'Shift.gs', 'Db.gs', 'Auth.gs', 'Photos.gs', 'Logsheet.gs', 'LogsheetSeed.gs', 'InspectionExport.gs', 'ApiRouter.gs', 'Code.gs'];
+const files = ['Config.gs', 'Shift.gs', 'Db.gs', 'Auth.gs', 'Photos.gs', 'Logsheet.gs', 'LogsheetSeed.gs', 'FoWorkbookMap.gs', 'InspectionExport.gs', 'ShiftWorkbookExport.gs', 'ApiRouter.gs', 'Code.gs'];
 let code = '';
 for (const f of files) code += fs.readFileSync(path.join(GS_DIR, f), 'utf8') + '\n';
 vm.runInContext(code, sandbox, { filename: 'bundle.gs' });

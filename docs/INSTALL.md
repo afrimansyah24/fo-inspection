@@ -69,7 +69,7 @@ window.FO_CONFIG = {
 1. Buka [Google Apps Script](https://script.google.com) → **New project**.
 2. Salin semua file dari folder [`apps-script/`](../apps-script/) ke project:
    - `appsscript.json` (Project settings → tampilkan manifest, atau gunakan **clasp**)
-   - `Code.gs`, `Config.gs`, `Db.gs`, `Auth.gs`, `Photos.gs`, `Shift.gs`, `Logsheet.gs`, `LogsheetSeed.gs`, `InspectionExport.gs`, `ApiRouter.gs`
+   - `Code.gs`, `Config.gs`, `Db.gs`, `Auth.gs`, `Photos.gs`, `Shift.gs`, `Logsheet.gs`, `LogsheetSeed.gs`, `FoWorkbookMap.gs`, `InspectionExport.gs`, `ShiftWorkbookExport.gs`, `ApiRouter.gs`
    - **`LogsheetSeed.gs` wajib** di project Apps Script (seed equipment FSF/FCF/GH).
    - **Jangan menambahkan file `logsheet_seed.json` (atau `.json` lain) ke project Apps Script.** Editor menganggapnya manifes dan akan memunculkan error *Manifes tidak valid: kolom tidak diketahui: [FSF, FCF, GH]*. Artefak JSON hanya ada di repo: `tools/logsheet_seed.json` (untuk generate ulang `LogsheetSeed.gs`).
 
@@ -93,6 +93,23 @@ Di editor Apps Script, pilih fungsi **`setupDatabase`** → **Run**.
 - Mengisi **dua akun default saja**: Admin `admin` / `admin` (role ADMIN — hanya kelola logsheet, kelola akun FO, PDF, pengaturan; tidak ada menu inspeksi) dan Field Operator `trial` / `trial` (role FO, PIC semua area). Akun default lain dihapus otomatis oleh `seedIfEmpty`.
 - Membuat sheet **LogsheetAreas** / **LogsheetEquipment** dan area seed FSF / FCF / GH (token QR `FOI|area|LA-FSF`, dll.). Equipment seed berasal dari logsheet PDF lama dan dapat diedit/ditambah admin di menu **Kelola Logsheet**; QR per area dan per equipment dapat dicetak dari sana.
 - Membuat sheet **InspectionLog** (header 18 kolom dibuat otomatis saat submit pertama): setiap report SUBMITTED ditulis satu baris per parameter dalam urutan logsheet (tanggal, shift, jenis, area, equipment, section, item, sub, unit, tipe input, param_id, nilai, FO, badge, crew, waktu submit, report_id). Sheet ini punya header sendiri sehingga dapat difilter per tanggal/shift layaknya tampilan PDF.
+- Membuat sheet **Filter Laporan**, **WB_Store**, **WB_Map**, dan placeholder 3 lembar **FSF FO Inspection**, **FCF FO Inspection**, **Gas Handling Inspection**. Nilai Awal/Akhir terisi otomatis saat laporan di-submit; riwayat lama bisa dilihat lewat filter tanggal/shift.
+
+#### Format Excel 100% sama (wajib sekali)
+
+Agar tampilan di Spreadsheet **identik** dengan file *Double Flash Operation Report* resmi:
+
+1. Buka file contoh di repo: [`frontend/assets/templates/fo-day-shift-template.xlsx`](../frontend/assets/templates/fo-day-shift-template.xlsx) (atau salinan Excel yang Anda kirim).
+2. Di Spreadsheet **FO Inspection DB**, **salin (copy sheet)** ketiga tab berikut dari file Excel ke spreadsheet (Replace/overwrite sheet yang sudah ada jika nama sama):
+   - `FSF FO Inspection`
+   - `FCF FO Inspection`
+   - `Gas Handling Inspection`
+3. Biarkan sheet **Filter Laporan** (isi kolom **B2** = tanggal `YYYY-MM-DD`, **B3** = `DAY` atau `NIGHT`).
+4. Menu **FO Inspection → Terapkan filter** (atau ubah tanggal/shift lalu jalankan menu itu) untuk mengisi kolom Start/End Shift dari data submit FO.
+
+Area/parameter/equipment **baru** dari Kelola Logsheet akan ditambahkan otomatis sebagai baris baru di ketiga lembar saat filter diterapkan (backend `registerDynamicParams_`).
+
+Di aplikasi web: menu **Download PDF** juga punya tombol **Unduh Excel (format resmi)** — memakai template yang sama dari GitHub Pages.
 
 Setelah deploy terbaru, jalankan sekali lagi **`setupDatabase`** atau panggil API **`logsheet.seed`** (login sebagai admin) bila spreadsheet lama belum punya data logsheet. Bila spreadsheet lama sudah ada, jalankan `Db_.seedIfEmpty()` dari editor untuk merapikan akun default (admin + trial) dan mengisi logsheet.
 

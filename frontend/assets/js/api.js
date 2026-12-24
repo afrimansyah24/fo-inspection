@@ -68,6 +68,10 @@
       prevRef: (p) => call('reports.prevRef', p),
       forPdf: (p) => call('reports.forPdf', p),
     },
+    workbook: {
+      data: (p) => call('workbook.data', p),
+      applyFilter: (p) => call('workbook.applyFilter', p),
+    },
     findings: {
       list: (f) => call('findings.list', f || {}),
       create: (p) => call('findings.create', p),

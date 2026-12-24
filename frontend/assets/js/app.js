@@ -173,10 +173,9 @@
     }
     // shell is mounted once
     if (!$('#main')) { App.mountShell(); }
-    // refresh counts quietly
-    try { App.state.summary = await Api.dashboard.summary(); } catch (e) {}
-    // update sidebar active states
-    const shell = $('.shell'); if (shell) { shell.querySelector('.sidebar').outerHTML = sidebarHtml(route); }
+    const wantSummary = route === 'dashboard' || route === 'reports' || route === 'findings' || route === 'maintenance' || route === 'shutdown';
+    await App.refreshSummary(wantSummary);
+    updateNavActive(route);
     const main = $('#main'); main.className = 'main has-bottom-tabs';
     // mobile top bar
     const isSub = route === 'form' || route === 'ticket' || (route === 'reports' && !!sub) || (route === 'shutdown' && !!sub);
@@ -194,7 +193,9 @@
       : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img src="assets/img/logo-amman.svg" width="30" height="30" alt="Amman"><div class="grow"><b style="font-family:var(--font-head);font-size:14px">AMMAN FO</b><div class="small muted">${esc(App.state.user.name.split(' ')[0])} · ${App.state.user.crew ? 'Grup ' + esc(App.state.user.crew) : esc(U.roleLabel[App.state.user.role])}</div></div>`}</div>` + html;
     // bottom tabs (not on form/ticket deep views)
     let bt = $('#bottom-tabs'); if (!bt) { bt = h('<nav class="bottom-tabs" id="bottom-tabs"></nav>'); document.body.appendChild(bt); }
-    bt.innerHTML = bottomTabs(route); bt.style.display = (isSub || App.isAdmin()) ? 'none' : '';
+    if (!bt.dataset.wired) { bt.innerHTML = bottomTabs(route); bt.dataset.wired = '1'; }
+    else updateNavActive(route);
+    bt.style.display = (isSub || App.isAdmin()) ? 'none' : '';
     if (isSub || App.isAdmin()) main.classList.remove('has-bottom-tabs');
     const db = $('#btn-drawer'); if (db) db.onclick = openDrawer;
     const back = main.querySelector('[data-act="back"]'); if (back) back.onclick = () => history.length > 1 ? history.back() : App.go('#/dashboard');
@@ -204,6 +205,47 @@
   };
   App.afterRender = {};
   App.views = {};
+
+  App._summaryAt = 0;
+  App.refreshSummary = async (force) => {
+    const stale = !App.state.summary || (Date.now() - App._summaryAt) > 42000;
+    if (!force && !stale) return App.state.summary;
+    try {
+      App.state.summary = await Api.dashboard.summary();
+      App._summaryAt = Date.now();
+      App.refreshSidebarCounts();
+    } catch (e) { /* keep cache */ }
+    return App.state.summary;
+  };
+  App.invalidateSummary = () => { App._summaryAt = 0; };
+  function updateNavActive(route) {
+    const activeTab = route === 'form' ? 'start' : route;
+    $$('.sidebar .nav-item').forEach((btn) => {
+      const r = btn.dataset.nav;
+      btn.classList.toggle('active', route === r || (route === 'form' && r === 'start'));
+    });
+    const bt = $('#bottom-tabs');
+    if (bt) {
+      $$('#bottom-tabs button[data-nav]').forEach((btn) => {
+        if (btn.querySelector('.bt-plus')) return;
+        btn.classList.toggle('active', btn.dataset.nav === activeTab);
+      });
+    }
+  }
+  App.refreshSidebarCounts = () => {
+    const c = App.counts();
+    const nav = App.navForRole(App.state.user);
+    $$('.sidebar .nav-item').forEach((btn) => {
+      const n = nav.find((x) => x.route === btn.dataset.nav);
+      if (!n || !n.countKey) return;
+      let badge = btn.querySelector('.count');
+      const val = c[n.countKey] || 0;
+      if (!val) { if (badge) badge.remove(); return; }
+      if (!badge) { badge = document.createElement('span'); btn.appendChild(badge); }
+      badge.className = 'count ' + (n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : '');
+      badge.textContent = val;
+    });
+  };
 
   // ---------- dashboard ----------
   App.views.dashboard = async () => {

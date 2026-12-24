@@ -291,7 +291,7 @@
 
     function markDirty() {
       ctx.dirty = true; setAuto('saving');
-      clearTimeout(ctx.timer); ctx.timer = setTimeout(() => { saveDraft(true); }, 1400);
+      clearTimeout(ctx.timer); ctx.timer = setTimeout(() => { saveDraft(true); }, 850);
     }
     function setAuto(st, text) {
       const el = $('#autosave'); if (!el) return; el.className = 'autosave ' + (st === 'saving' ? 'saving' : st === 'err' ? 'err' : '');
@@ -364,7 +364,7 @@
         const data = await Api.reports.saveDraft({ report_id: report.report_id, values: report.values, notes: report.notes, note_bottom: report.note_bottom, last_section: report.last_section });
         const res = await Api.reports.submit({ report_id: report.report_id });
         clearScratch(report.report_id); U.toast('Laporan berhasil di-submit', 'ok');
-        App.state.summary = await Api.dashboard.summary().catch(() => null);
+        if (App.invalidateSummary) App.invalidateSummary();
         App.go('#/reports/' + report.report_id);
       } catch (e) { U.toast(e.message, 'err'); }
     }
@@ -398,8 +398,9 @@
     return root;
   }
   function bindOverlayClose(root, cb) {
-    root.addEventListener('click', (ev) => { if (ev.target.closest('[data-close]')) { root.innerHTML = ''; if (cb) cb(); } });
-    document.addEventListener('keydown', function escClose(e) { if (e.key === 'Escape') { root.innerHTML = ''; document.removeEventListener('keydown', escClose); } });
+    const closeNow = () => { root.innerHTML = ''; if (cb) cb(); };
+    root.addEventListener('click', (ev) => { if (ev.target.closest('[data-close]')) closeNow(); });
+    document.addEventListener('keydown', function escClose(e) { if (e.key === 'Escape') { closeNow(); document.removeEventListener('keydown', escClose); } });
   }
   window.Registry = { overlaySheet, overlayModal, bindOverlayClose };
 

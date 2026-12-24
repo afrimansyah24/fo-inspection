@@ -34,7 +34,34 @@ function setupDatabase() {
   Db_.initSheets(ss);
   Db_.seedIfEmpty();
   Db_.seedLogsheetDefaults();
+  if (typeof ShiftWorkbookExport_ !== 'undefined') ShiftWorkbookExport_.ensureWorkbookSheets();
+  if (typeof ShiftWorkbookExport_ !== 'undefined') {
+    try { ShiftWorkbookExport_.rebuildStoreFromDb(Db_.loadDb()); } catch (e) {}
+  }
   Logger.log('Spreadsheet ID: ' + id);
   Logger.log('Setelah deploy Web App, salin URL /exec ke frontend/assets/js/config.js → API_URL');
+}
+
+/** Menu di Spreadsheet: terapkan filter tanggal/shift ke 3 lembar inspeksi */
+function onOpen() {
+  try {
+    SpreadsheetApp.getUi()
+      .createMenu('FO Inspection')
+      .addItem('Terapkan filter (dari sheet Filter Laporan)', 'applyWorkbookFilterFromSheet')
+      .addToUi();
+  } catch (e) { /* UI tidak tersedia saat run dari editor */ }
+}
+
+function applyWorkbookFilterFromSheet() {
+  if (typeof ShiftWorkbookExport_ === 'undefined') throw new Error('ShiftWorkbookExport belum terpasang');
+  var ss = SpreadsheetApp.openById(Config_.spreadsheetId());
+  var sh = ss.getSheetByName(ShiftWorkbookExport_.FILTER_SHEET);
+  if (!sh) throw new Error('Sheet Filter Laporan belum ada — jalankan setupDatabase');
+  var date = String(sh.getRange('B2').getValue() || '');
+  var shift = String(sh.getRange('B3').getValue() || 'DAY');
+  Db_.read(function (db) {
+    ShiftWorkbookExport_.applyFilter(date, shift, db);
+  });
+  SpreadsheetApp.getActiveSpreadsheet().toast('Filter diterapkan: ' + date + ' · ' + shift, 'FO Inspection', 5);
 }
 

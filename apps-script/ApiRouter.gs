@@ -48,6 +48,7 @@ var ApiRouter_ = (function () {
     'logsheet.resolve': true,
     'shift.context': true,
     'reports.forPdf': true,
+    'workbook.data': true,
   };
   var PUBLIC = { 'auth.login': true };
 
@@ -241,6 +242,30 @@ var ApiRouter_ = (function () {
     return { specs: specs, date: date, shift: shift };
   };
 
+  handlers['workbook.data'] = function (db, u, p) {
+    var date = String(p.date || '');
+    var shift = String(p.shift || 'DAY').toUpperCase();
+    if (!date) throw new Error('Tanggal wajib');
+    if (typeof ShiftWorkbookExport_ === 'undefined') throw new Error('Modul workbook belum terpasang di Apps Script');
+    return ShiftWorkbookExport_.workbookData(db, date, shift);
+  };
+  handlers['workbook.applyFilter'] = function (db, cur, p) {
+    var date = String(p.date || '');
+    var shift = String(p.shift || 'DAY').toUpperCase();
+    if (!date) throw new Error('Tanggal wajib');
+    if (typeof ShiftWorkbookExport_ === 'undefined') throw new Error('Modul workbook belum terpasang');
+    return ShiftWorkbookExport_.applyFilter(date, shift, db);
+  };
+  handlers['workbook.rebuild'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    if (typeof ShiftWorkbookExport_ === 'undefined') throw new Error('Modul workbook belum terpasang');
+    var r = ShiftWorkbookExport_.rebuildStoreFromDb(db);
+    var d = String((p && p.date) || todayStr());
+    var sh = String((p && p.shift) || 'DAY').toUpperCase();
+    try { ShiftWorkbookExport_.applyFilter(d, sh, db); } catch (e) {}
+    return r;
+  };
+
   handlers['reports.slotInfo'] = function (db, u, p) {
     var list = db.reports.filter(function (r) { return r.area === p.area && r.report_date === p.date && r.shift === p.shift; });
     if (p.equipment_id) list = list.filter(function (r) { return r.equipment_id === p.equipment_id; });
@@ -377,6 +402,11 @@ var ApiRouter_ = (function () {
     } catch (e) {
       Db_.audit('reports.submit.exportError', cur.name, 'report', r.report_id, String(e && e.message || e));
     }
+    try {
+      if (typeof ShiftWorkbookExport_ !== 'undefined') ShiftWorkbookExport_.onReportSubmitted(db, r);
+    } catch (e) {
+      Db_.audit('reports.submit.workbookError', cur.name, 'report', r.report_id, String(e && e.message || e));
+    }
     return { report: r };
   };
   handlers['reports.reopen'] = function (db, cur, p) {
@@ -386,6 +416,9 @@ var ApiRouter_ = (function () {
     r.status = 'REOPENED'; r.reopen_reason = p.reason || ''; r.reopened_by = cur.name; r.updated_at = nowIso();
     try {
       if (typeof InspectionExport_ !== 'undefined') InspectionExport_.purge(r.report_id);
+    } catch (e) {}
+    try {
+      if (typeof ShiftWorkbookExport_ !== 'undefined') ShiftWorkbookExport_.onReportPurged(db, r.report_id);
     } catch (e) {}
     Db_.audit('reports.reopen', cur.name, 'report', r.report_id, p.reason || '');
     return { report: r };

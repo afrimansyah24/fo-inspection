@@ -315,6 +315,7 @@
           <div class="glass card"><div class="grid g-2" style="gap:10px"><div><div class="card-title">Tanggal</div><input class="input mt-8" type="date" id="pf-date" value="${esc(pf.date)}"></div><div><div class="card-title">Shift</div><div class="seg mt-8" style="width:100%"><button class="${pf.shift === 'DAY' ? 'active' : ''}" data-pf="shift" data-v="DAY" style="flex:1">Day</button><button class="${pf.shift === 'NIGHT' ? 'active' : ''}" data-pf="shift" data-v="NIGHT" style="flex:1">Night</button></div></div></div>
             <div class="glass card mt-12" style="padding:12px;background:var(--surface-2);box-shadow:none"><div class="card-title small">Sumber Penggabungan Kolom PDF</div><div class="mt-8">${summaryFor(pf.mode === 'single' ? pf.area : 'FSF')}${pf.mode === 'combined' ? `<div class="mt-8">${summaryFor('FCF')}</div><div class="mt-8">${summaryFor('GH')}</div>` : ''}</div></div>
             <button class="btn btn-gold btn-block mt-12" id="pf-gen" ${(!combinedReady) ? 'disabled' : ''}>${icon('download')} Generate &amp; Unduh PDF</button>
+            <button class="btn btn-soft btn-block mt-8" id="pf-excel" ${(!combinedReady) ? 'disabled' : ''}>${icon('download')} Unduh Excel (format resmi)</button>
             <button class="btn btn-soft btn-block mt-8" id="pf-view" ${(!combinedReady) ? 'disabled' : ''}>${icon('pdf')} Pratinjau PDF</button>
           </div>
         </div>
@@ -340,6 +341,14 @@
     $$('[data-pf]').forEach((b) => b.onclick = () => { pf[b.dataset.pf] = b.dataset.v; pf.previewUrl = null; App.render(); });
     $$('[data-act="pdf-area"]').forEach((b) => b.onclick = () => { pf.area = b.dataset.a; pf.previewUrl = null; App.render(); });
     const d = $('#pf-date'); if (d) d.onchange = () => { pf.date = d.value || U.todayStr(); pf.previewUrl = null; App.render(); };
+    const xl = $('#pf-excel'); if (xl) xl.onclick = async () => {
+      try {
+        xl.disabled = true; xl.textContent = 'Menyusun Excel…';
+        await FoExcel.download({ date: pf.date, shift: pf.shift });
+        U.toast('Excel berhasil diunduh', 'ok');
+      } catch (e) { U.toast(e.message, 'err'); }
+      finally { xl.disabled = false; xl.innerHTML = U.icon('download') + ' Unduh Excel (format resmi)'; }
+    };
     const gen = $('#pf-gen'); if (gen) gen.onclick = async () => {
       try { gen.disabled = true; gen.textContent = 'Menyusun PDF…'; const specs = await buildSpecs(); await PdfExporter.download(specs); U.toast('PDF berhasil diunduh', 'ok'); }
       catch (e) { U.toast(e.message, 'err'); } finally { gen.disabled = false; gen.innerHTML = U.icon('download') + ' Generate &amp; Unduh PDF'; }
