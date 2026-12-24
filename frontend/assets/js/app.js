@@ -63,7 +63,7 @@
   function sidebarHtml(route) {
     const c = App.counts(); const u = App.state.user;
     return `<aside class="sidebar glass" style="background:rgba(255,255,255,.66)">
-      <div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png" alt="AMMAN"><span>FO Inspection</span></div>
+      <div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.8" alt="AMMAN"><span>FO Inspection</span></div>
       ${App.navForRole(u).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span>${n.countKey && c[n.countKey] ? `<span class="count ${n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : ''}">${c[n.countKey]}</span>` : ''}</button>`).join('')}
       <div class="nav-spacer"></div>
       ${userBlock(u)}
@@ -87,7 +87,7 @@
   };
   function openDrawer() {
     const route = App.state.route;
-    const d = $('#drawer'); d.innerHTML = `<div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png" alt="AMMAN"><span>FO Inspection</span></div>
+    const d = $('#drawer'); d.innerHTML = `<div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.8" alt="AMMAN"><span>FO Inspection</span></div>
       ${App.navForRole(App.state.user).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span></button>`).join('')}
       <div class="nav-spacer"></div>${userBlock(App.state.user)}
       <button class="btn btn-ghost mt-8" data-act="logout">${icon('logout')} Keluar</button>`;
@@ -118,7 +118,7 @@
     const root = $('#app');
     root.innerHTML = `<div class="login-wrap"><div class="login-card">
       <section class="login-left">
-        <div class="login-logo-wrap"><img class="login-logo" src="assets/img/logo-amman.png" alt="AMMAN"></div>
+        <div class="login-logo-wrap"><img class="login-logo" src="assets/img/logo-amman.png?v=1.3.8" alt="AMMAN"></div>
         <div class="small" style="color:#B9C7DB">PT Amman Mineral Nusa Tenggara</div>
         <span class="badge b-gold" style="width:max-content">● Double Flash Smelter</span>
         <h1>Digitalisasi Inspeksi Field Operator</h1>
@@ -141,7 +141,7 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
         </form>
-        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login. Draft laporan tetap tersimpan di server untuk akun Anda.</span><span class="mono">v1.3.7</span></div>
+        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login. Draft laporan tetap tersimpan di server untuk akun Anda.</span><span class="mono">v1.3.8</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#login-form').onsubmit = async (e) => {
@@ -178,7 +178,7 @@
     const topMeta = u.crew ? `Grup ${esc(u.crew)}` : esc(U.roleLabel[u.role] || u.role);
     return `<div class="mobile-top">${isSub
       ? `<button class="btn btn-ghost btn-icon" data-act="back" aria-label="Kembali">${icon('chevron')}</button><div class="grow min-w-0"><b class="mobile-top-title">${esc(App.state.title || 'AMMAN FO Inspection')}</b></div>`
-      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img class="brand-logo" src="assets/img/logo-amman.png" alt="AMMAN"><div class="grow min-w-0"><b class="mobile-top-title">FO Inspection</b><div class="small muted text-ellipsis">${esc(topName)} · ${topMeta}</div></div>`}</div>`;
+      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.8" alt="AMMAN"><div class="grow min-w-0"><b class="mobile-top-title">FO Inspection</b><div class="small muted text-ellipsis">${esc(topName)} · ${topMeta}</div></div>`}</div>`;
   }
   function pageSkeleton() {
     return `<div class="page-skeleton" aria-hidden="true"><div class="sk-line skeleton"></div><div class="sk-block skeleton"></div><div class="sk-line skeleton" style="width:42%;max-width:200px"></div><div class="sk-block skeleton" style="height:88px"></div></div>`;
