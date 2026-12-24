@@ -320,9 +320,11 @@ select.input{appearance:auto}
   .login-left{padding:26px}
   .ic-desktop{display:none}
   .fc-table-x{display:none}
-  .bottom-tabs{display:flex;position:fixed;left:12px;right:12px;bottom:calc(8px + var(--safe-b));z-index:45;background:rgba(22,36,54,.96);border-radius:999px;padding:6px 8px;align-items:center;justify-content:space-around;box-shadow:0 14px 34px -12px rgba(11,28,48,.6)}
-  .bottom-tabs button{background:none;border:none;color:#B9C7DB;font-size:10.5px;font-weight:700;font-family:var(--font-head);display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 8px;border-radius:999px;cursor:pointer;min-width:52px}
+  .bottom-tabs{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);position:fixed;left:12px;right:12px;bottom:calc(8px + var(--safe-b));z-index:45;background:rgba(22,36,54,.96);border-radius:999px;padding:6px 8px;align-items:end;justify-items:center;box-shadow:0 14px 34px -12px rgba(11,28,48,.6)}
+  .bottom-tabs.has-plus{grid-template-columns:minmax(0,1fr) minmax(0,1fr) 56px minmax(0,1fr) minmax(0,1fr)}
+  .bottom-tabs button{background:none;border:none;color:#B9C7DB;font-size:10.5px;font-weight:700;font-family:var(--font-head);display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 4px;border-radius:999px;cursor:pointer;min-width:0;width:100%;max-width:72px}
   .bottom-tabs button.active{color:var(--gold)}
+  .bottom-tabs.has-plus button[data-nav="start"]{padding:0;max-width:none}
   .bottom-tabs .bt-plus{width:46px;height:46px;border-radius:50%;background:var(--gold);color:var(--gold-ink);display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:800;box-shadow:0 8px 20px -6px rgba(242,183,5,.9);margin-top:-18px}
   .main.has-bottom-tabs{padding-bottom:96px}
   .sheet.modal-sheet{border-radius:22px 22px 0 0}
@@ -333,8 +335,7 @@ select.input{appearance:auto}
   .page-head-actions{width:100%;justify-content:flex-start}
   #m-q{max-width:100%;width:100%;flex:1 1 100%;min-width:0}
   .filter-row{align-items:stretch}
-  .bottom-tabs button{min-width:0;flex:1 1 0;padding:6px 4px;font-size:10px}
-  .bottom-tabs .bt-plus{flex:0 0 auto}
+  .bottom-tabs button{font-size:10px}
   .pdf-preview-pane{min-height:280px}
   .pdf-preview-pane iframe{height:min(480px,48vh)}
 }

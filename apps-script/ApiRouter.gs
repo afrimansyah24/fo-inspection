@@ -250,8 +250,8 @@ var ApiRouter_ = (function () {
   };
   handlers['logsheet.seed'] = function (db, cur) {
     Auth_.needRole(cur, 'ADMIN');
-    Logsheet_.seedDefaults(db);
-    return { ok: true, areas: (db.logsheet_areas || []).length };
+    var stats = Logsheet_.seedDefaults(db, { force_import_legacy: true });
+    return Object.assign({ ok: true }, stats || { areas: (db.logsheet_areas || []).length });
   };
   handlers['users.create'] = function (db, u, p) {
     Auth_.needRole(u, 'ADMIN');
@@ -361,10 +361,26 @@ var ApiRouter_ = (function () {
       total: list.length,
     };
   };
+  function freshTemplateSnapshot_(db, r) {
+    if (!r || r.status === 'SUBMITTED' || !r.equipment_id || typeof Logsheet_ === 'undefined') return null;
+    var fresh = Logsheet_.templateForEquipment(db, r.equipment_id);
+    if (!fresh || !fresh.template) return null;
+    return {
+      area: fresh.area,
+      area_id: fresh.area_id,
+      equipment_id: fresh.equipment_id,
+      equipment_name: fresh.equipment_name,
+      template: fresh.template,
+      mode: fresh.mode || 'equipment',
+    };
+  }
   handlers['reports.get'] = function (db, u, p) {
     var r = db.reports.find(function (x) { return x.report_id === p.report_id; });
     if (!r) throw new Error('Laporan tidak ditemukan');
-    return { report: Object.assign({}, r, { mine: r.fo_user_id === u.user_id }), versions: (db.draft_versions[p.report_id] || []).map(function (v) { return { version: v.version, saved_at: v.saved_at, saved_by: v.saved_by }; }) };
+    var out = Object.assign({}, r, { mine: r.fo_user_id === u.user_id });
+    var snap = freshTemplateSnapshot_(db, r);
+    if (snap) out.template_snapshot = snap;
+    return { report: out, versions: (db.draft_versions[p.report_id] || []).map(function (v) { return { version: v.version, saved_at: v.saved_at, saved_by: v.saved_by }; }) };
   };
   handlers['reports.saveDraft'] = function (db, cur, p) {
     var r = db.reports.find(function (x) { return x.report_id === p.report_id; });

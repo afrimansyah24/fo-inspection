@@ -193,7 +193,10 @@ var Logsheet_ = (function () {
     return added;
   }
 
-  function seedDefaults(db) {
+  /** Hanya mengisi area/equipment bawaan jika belum ada — tidak menimpa konfigurasi admin. */
+  function seedDefaults(db, opts) {
+    opts = opts || {};
+    var forceImport = !!opts.force_import_legacy;
     db.logsheet_areas = db.logsheet_areas || [];
     db.logsheet_equipment = db.logsheet_equipment || [];
     var defs = [
@@ -209,7 +212,8 @@ var Logsheet_ = (function () {
         created_at: new Date().toISOString(),
       }, d));
     });
-    importLegacyEquipment(db);
+    if (forceImport) importLegacyEquipment(db);
+    return { areas: (db.logsheet_areas || []).length, equipment: (db.logsheet_equipment || []).length };
   }
 
   return {

@@ -92,11 +92,27 @@ var Db_ = (function () {
       sh.appendRow([rid, JSON.stringify(map[rid]), new Date().toISOString()]);
     });
   }
+  var DEFAULT_SETTINGS_ = {
+    shift_day: '06:00–18:00',
+    shift_night: '18:00–06:00',
+    roster: {},
+    wa_group_link: '',
+    wa_message_template: 'Dear {discipline},\n\n{message}\n\n{description}\n\nNO: {sap_no}\nPIC:\n\n@\n\ncc:',
+  };
+  function loadSettings_() {
+    var out = JSON.parse(JSON.stringify(DEFAULT_SETTINGS_));
+    try {
+      var rows = listEntities(Config_.SHEETS.META);
+      var row = rows.find(function (x) { return x._id === 'settings'; });
+      if (row) Object.keys(row).forEach(function (k) { if (k !== '_id') out[k] = row[k]; });
+    } catch (e) {}
+    return out;
+  }
   function loadDb() {
     var db = {};
     COLLECTIONS.forEach(function (c) { db[c.key] = listEntities(Config_.SHEETS[c.sheet]); });
     db.draft_versions = loadDraftVersions_();
-    db.settings = { shift_day: '06:00–18:00', shift_night: '18:00–06:00', roster: {} };
+    db.settings = loadSettings_();
     return db;
   }
   /** Snapshot JSON semua entitas — dipakai untuk mendeteksi entitas yang berubah saja. */
@@ -106,6 +122,7 @@ var Db_ = (function () {
       (db[c.key] || []).forEach(function (e) { snap[c.key + ':' + e[c.idField]] = JSON.stringify(e); });
     });
     snap['draft_versions'] = JSON.stringify(db.draft_versions || {});
+    snap['settings'] = JSON.stringify(db.settings || {});
     return snap;
   }
   /** Simpan hanya entitas yang JSON-nya berbeda dari snapshot (plus yang baru). */
@@ -119,6 +136,11 @@ var Db_ = (function () {
     });
     var dv = JSON.stringify(db.draft_versions || {});
     if (snap['draft_versions'] !== dv) saveDraftVersions_(db.draft_versions || {});
+    var st = JSON.stringify(db.settings || {});
+    if (snap['settings'] !== st) {
+      var payload = Object.assign({ _id: 'settings' }, db.settings || {});
+      upsertEntity(Config_.SHEETS.META, 'settings', payload);
+    }
   }
   /** Simpan SEMUA entitas (dipakai seed awal). */
   function saveDb(db) {
@@ -150,31 +172,26 @@ var Db_ = (function () {
     var seedUsers = [
       { user_id: 'U-ADMIN', username: 'admin', name: 'Site Admin', id_badge: 'admin', crew: 'A', role: 'ADMIN', area_pic: [], password: 'admin', must_change_password: false, active: true },
       { user_id: 'U-FO-TR', username: 'trial', name: 'FO Trial', id_badge: 'trial', crew: 'A', role: 'FO', area_pic: ['FSF', 'FCF', 'GH'], password: 'trial', must_change_password: false, active: true },
+      { user_id: 'U-CRO', username: 'cro', name: 'CRO Officer', id_badge: 'cro', crew: 'A', role: 'CRO', area_pic: [], password: 'cro', must_change_password: false, active: true },
     ];
     Db_.withDb(function (db) {
-      var keep = { admin: true, trial: true };
-      db.users = (db.users || []).filter(function (u) {
-        return keep[String(u.username || '').toLowerCase()];
-      });
+      db.users = db.users || [];
       seedUsers.forEach(function (su) {
         var idx = db.users.findIndex(function (x) {
           return String(x.username).toLowerCase() === String(su.username).toLowerCase();
         });
         if (idx < 0) db.users.push(JSON.parse(JSON.stringify(su)));
-        else {
-          db.users[idx].password = su.password;
-          db.users[idx].role = su.role;
-          db.users[idx].name = su.name;
-          db.users[idx].active = true;
-          if (su.area_pic) db.users[idx].area_pic = su.area_pic;
-        }
       });
-      if (typeof Logsheet_ !== 'undefined') Logsheet_.seedDefaults(db);
     });
   }
+  /** Isi area FSF/FCF/GH hanya jika sheet kosong; tidak menjalankan import legacy otomatis. */
   function seedLogsheetDefaults() {
     Db_.withDb(function (db) {
-      if (typeof Logsheet_ !== 'undefined') Logsheet_.seedDefaults(db);
+      if (typeof Logsheet_ === 'undefined') return;
+      var hasAreas = (db.logsheet_areas || []).length > 0;
+      var hasEquip = (db.logsheet_equipment || []).length > 0;
+      if (hasAreas && hasEquip) return;
+      Logsheet_.seedDefaults(db, { force_import_legacy: !hasEquip });
     });
   }
   return {

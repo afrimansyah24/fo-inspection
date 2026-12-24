@@ -101,6 +101,10 @@
     p = p || { param_id: U.uid('P'), item: '', sub: '', unit: '', inputType: 'text', options: [], sort: i + 1 };
     const opts = (p.options || []).join(', ');
     return `<div class="glass card param-row" style="box-shadow:none;background:var(--surface-2);padding:10px" data-idx="${i}" data-pid="${esc(p.param_id)}">
+      <div class="flex items-center justify-between gap-8" style="margin-bottom:6px">
+        <span class="small muted">Parameter #${i + 1}</span>
+        <button type="button" class="btn btn-danger btn-sm" data-act="rm-param" aria-label="Hapus parameter">${icon('trash', 14)} Hapus parameter</button>
+      </div>
       <div class="grid g-2 gap-8">
         <div class="field"><label>Label parameter</label><input class="input pr-item" value="${esc(p.item)}"></div>
         <div class="field"><label>Sub / keterangan</label><input class="input pr-sub" value="${esc(p.sub || '')}"></div>
@@ -108,7 +112,6 @@
         <div class="field"><label>Tipe input</label><select class="input pr-type">${INPUT_TYPES.map((t) => `<option value="${t.v}" ${p.inputType === t.v ? 'selected' : ''}>${t.l}</option>`).join('')}</select></div>
         <div class="field g-span-2"><label>Opsi (pisahkan koma, untuk select/status)</label><input class="input pr-opts" value="${esc(opts)}" placeholder="RUN, STOP"></div>
       </div>
-      <button type="button" class="btn btn-ghost btn-sm mt-8" data-act="rm-param">${icon('trash')} Hapus parameter</button>
     </div>`;
   }
 
@@ -156,7 +159,12 @@
     };
     function bindParamRows(scope) {
       $$('[data-act="rm-param"]', scope).forEach((b) => {
-        b.onclick = () => { b.closest('.param-row').remove(); };
+        b.onclick = () => {
+          const row = b.closest('.param-row');
+          const label = row && $('.pr-item', row) ? $('.pr-item', row).value.trim() : '';
+          if (label && !confirm(`Hapus parameter "${label}" dari equipment ini?`)) return;
+          if (row) row.remove();
+        };
       });
     }
     bindParamRows(root);

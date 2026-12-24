@@ -16,9 +16,10 @@
   ];
   App.tabs = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
-    { route: 'start', label: '', icon: 'plus', plus: true },
     { route: 'maintenance', label: 'Maint.', icon: 'wrench' },
+    { route: 'start', label: '', icon: 'plus', plus: true },
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
+    { route: 'settings', label: 'Setting', icon: 'settings' },
   ];
 
   const CRO_NAV = [
@@ -32,6 +33,7 @@
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'maintenance', label: 'Maint.', icon: 'wrench' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
+    { route: 'settings', label: 'Setting', icon: 'settings' },
   ];
   const ADMIN_NAV = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
@@ -229,8 +231,9 @@
     const isSub = isSubRoute(route, sub);
     let bt = $('#bottom-tabs');
     if (!bt) { bt = h('<nav class="bottom-tabs" id="bottom-tabs"></nav>'); document.body.appendChild(bt); }
-    if (!bt.dataset.wired) { bt.innerHTML = bottomTabs(route); bt.dataset.wired = '1'; }
-    else updateNavActive(route);
+    bt.innerHTML = bottomTabs(route);
+    bt.classList.toggle('has-plus', App.tabsForRole(App.state.user).some((t) => t.plus));
+    updateNavActive(route);
     bt.style.display = (isSub || App.isAdmin()) ? 'none' : '';
     main.classList.toggle('has-bottom-tabs', !(isSub || App.isAdmin()));
     const db = $('#btn-drawer'); if (db) db.onclick = openDrawer;
