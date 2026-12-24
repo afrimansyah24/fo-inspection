@@ -20,7 +20,7 @@
       <td class="small">${esc(t.reporter_name)}<div>${U.crewBadge(t.reporter_crew)}</div></td>
       <td>${photoThumb(t.latest_photo_id, t.photos)}</td>
       <td>${U.statusBadge(t.status)}${t.severity ? ` ${U.sevBadge(t.severity)}` : ''}</td>
-      <td style="min-width:140px">${U.progressRow(t.progress || 0, pc)}</td>
+      <td class="col-progress">${U.progressRow(t.progress || 0, pc)}</td>
       <td><button class="btn btn-gold btn-sm">Detail</button></td></tr>`;
   }
   function photoThumb(id, photos) {
@@ -53,11 +53,12 @@
         <td><button class="btn ${r.status === 'SUBMITTED' ? 'btn-soft' : 'btn-gold'} btn-sm" data-act="open-report" data-id="${esc(r.report_id)}">${r.status === 'SUBMITTED' ? 'Lihat' : 'Lanjutkan'}</button></td>
       </tr>`).join('');
     const my = data.reports.filter((r) => r.mine && r.status !== 'SUBMITTED');
-    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title">Laporan &amp; Draft</h1><div class="page-sub">Riwayat laporan inspeksi dan draft yang bisa dilanjutkan — draft tidak hilang setelah logout.</div></div>
-      <button class="btn btn-gold" data-nav="start">${icon('plus')} Mulai Inspeksi</button></div>
+    return `<div class="page-head">
+        <div class="grow min-w-0"><h1 class="page-title">Laporan &amp; Draft</h1><div class="page-sub">Riwayat laporan inspeksi dan draft yang bisa dilanjutkan — draft tidak hilang setelah logout.</div></div>
+        <div class="page-head-actions"><button class="btn btn-gold" data-nav="start">${icon('plus')} Mulai Inspeksi</button></div></div>
       ${my.length ? `<div class="glass card"><div class="card-title">Draft yang belum selesai (${my.length})</div><div class="grid g-2 mt-12">${my.map((r) => `<div class="area-card active" style="cursor:default"><span class="area-ico">${esc(r.area)}</span><div class="grow"><b class="small">${esc(r.area)} · ${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</b><div class="small muted">${esc(U.fmtDate(r.report_date))} · ${esc(r.fo_name)} · ${esc(U.fmtDateTime(r.updated_at))}</div></div><button class="btn btn-gold btn-sm" data-act="open-report" data-id="${esc(r.report_id)}">Lanjutkan Draft</button></div>`).join('')}</div></div>` : ''}
       <div class="glass card">
-        <div class="flex justify-between items-center wrap gap-8"><span class="small muted">Filter</span>${U.filterCompactBtn(RF_ID, rf, RF_FIELDS)}</div>
+        <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(RF_ID, rf, RF_FIELDS)}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Laporan</th><th>Area / Slot</th><th>Tanggal Kerja</th><th>FO Pengisi (PIC)</th><th>Status</th><th>Update Terakhir</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty">Belum ada laporan.</div></td></tr>'}</tbody></table></div>
         <div class="fc-cards mt-12" style="display:none">${list.map((r) => `<div class="pcard"><div class="flex justify-between items-center"><div>${areaChip(r.area)} <b class="small">${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</b></div>${U.statusBadge(r.status)}</div><div class="small muted mt-8">${esc(U.fmtDate(r.report_date))} · ${esc(r.fo_name)} · Grup ${esc(r.fo_crew || '—')}</div><button class="btn ${r.status === 'SUBMITTED' ? 'btn-soft' : 'btn-gold'} btn-sm btn-block mt-8" data-act="open-report" data-id="${esc(r.report_id)}">${r.status === 'SUBMITTED' ? 'Lihat Laporan' : 'Lanjutkan Draft'}</button></div>`).join('')}</div>
       </div>`;
@@ -91,15 +92,15 @@
     }
     const versions = (data.versions || []).map((v) => `<div class="tl-item"><span class="tl-dot"></span><div class="tl-body"><b>Versi ${v.version}</b> · <small>${esc(v.saved_by)} · ${esc(U.fmtDateTime(v.saved_at))}</small></div></div>`).join('');
     const findings = (r.findings || []).length;
-    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title" style="font-size:22px">Detail Laporan ${esc(r.area)}</h1><div class="page-sub">${esc(U.fmtDate(r.report_date))} · ${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))} · ${U.statusBadge(r.status)}</div></div>
-        <div class="flex gap-8 wrap"><button class="btn btn-gold" id="btn-dl-pdf">${icon('pdf')} Download PDF ${esc(r.area)}</button><button class="btn btn-soft" id="btn-dl-all">${icon('download')} Gabungan 3 Area (9 hal.)</button>${(u.role === 'SUPERVISOR' || u.role === 'ADMIN') && r.status === 'SUBMITTED' ? '<button class="btn btn-ghost" id="btn-reopen">Reopen</button>' : ''}</div></div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title page-title-sm">Detail Laporan ${esc(r.area)}</h1><div class="page-sub">${esc(U.fmtDate(r.report_date))} · ${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))} · ${U.statusBadge(r.status)}</div></div>
+        <div class="page-head-actions"><button class="btn btn-gold" id="btn-dl-pdf">${icon('pdf')} Download PDF ${esc(r.area)}</button><button class="btn btn-soft" id="btn-dl-all">${icon('download')} Gabungan 3 Area (9 hal.)</button>${(u.role === 'SUPERVISOR' || u.role === 'ADMIN') && r.status === 'SUBMITTED' ? '<button class="btn btn-ghost" id="btn-reopen">Reopen</button>' : ''}</div></div>
       <div class="glass card"><div class="form-head" style="margin:0 0 12px 0">
         <div><div class="fh-k">Area</div><div class="fh-v">${esc(r.area)} · ${esc(U.areaName[r.area].split(' · ')[1])}</div></div>
         <div><div class="fh-k">Shift &amp; Tanggal</div><div class="fh-v">${esc(U.curShiftLabel(r.shift))} · ${esc(U.fmtPdfDate(r.report_date))}</div></div>
         <div><div class="fh-k">FO Pengisi (PIC)</div><div class="fh-v">${esc(r.fo_name)}</div></div>
         <div><div class="fh-k">ID Badge</div><div class="fh-v">${esc(r.fo_badge)} · ${r.fo_crew ? 'Grup ' + esc(r.fo_crew) : ''}</div></div></div>
         <div class="flex gap-12 wrap small muted"><span>${icon('clock', 13)} Submit: ${esc(U.fmtDateTime(r.submitted_at))}</span><span>${icon('file', 13)} Draft terakhir: ${esc(U.fmtDateTime(r.updated_at))}</span><span>${icon('search', 13)} Finding: ${findings} parameter</span></div>
-        <div class="grid g-2 mt-12" style="grid-template-columns:1.6fr 1fr"><div><div class="card-title">Nilai Terisi</div>
+        <div class="grid g-2 split-detail mt-12"><div class="min-w-0"><div class="card-title">Nilai Terisi</div>
           <div class="table-wrap mt-8" style="max-height:420px"><table class="tbl"><thead><tr><th>No</th><th>Parameter</th><th>Nilai</th><th>Unit</th></tr></thead><tbody>${valRows || '<tr><td colspan="4"><div class="empty">Belum ada nilai.</div></td></tr>'}</tbody></table></div></div>
           <div><div class="card-title">Riwayat Draft</div><div class="timeline mt-8">${versions || '<div class="empty">Belum ada versi.</div>'}</div>
             ${r.note_bottom ? `<div class="card-title mt-12">Catatan Umum</div><div class="small mt-8" style="white-space:pre-wrap">${esc(r.note_bottom)}</div>` : ''}</div></div>
@@ -118,10 +119,10 @@
       <td>${areaChip(f.area)}<div class="small mt-8">${esc(f.reporter_name)} ${U.crewBadge(f.reporter_crew)}</div></td>
       <td>${U.sevBadge(f.severity)}</td>
       <td>${photoThumb((f.photos[f.photos.length - 1] || {}).photo_id, f.photos)}</td>
-      <td>${f.ticket_status ? U.statusBadge(f.ticket_status) : U.statusBadge('NEW')}<div class="mt-8" style="min-width:120px">${U.progressRow(f.ticket_progress || 0, U.progressClass(f.ticket_status))}</div></td>
+      <td>${f.ticket_status ? U.statusBadge(f.ticket_status) : U.statusBadge('NEW')}<div class="mt-8 col-progress">${U.progressRow(f.ticket_progress || 0, U.progressClass(f.ticket_status))}</div></td>
       <td><button class="btn btn-soft btn-sm" data-act="open-ticket" data-id="${esc(f.ticket_id)}">Detail</button></td></tr>`).join('');
-    return `<div><h1 class="page-title">Finding</h1><div class="page-sub">Semua temuan lintas grup A / B / C — status, progress, dan foto terakhir dari Maintenance (read-only untuk FO).</div></div>
-      <div class="glass card"><div class="flex justify-between items-center wrap gap-8"><span class="small muted">Filter</span>${U.filterCompactBtn(FF_ID, ff, FF_FIELDS)}</div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Finding</h1><div class="page-sub">Semua temuan lintas grup A / B / C — status, progress, dan foto terakhir dari Maintenance (read-only untuk FO).</div></div></div>
+      <div class="glass card"><div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(FF_ID, ff, FF_FIELDS)}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Parameter</th><th>Area / Pelapor</th><th>Severitas</th><th>Foto</th><th>Status &amp; Progress</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty">Belum ada finding.</div></td></tr>'}</tbody></table></div></div>`;
   };
   App.afterRender.findings = () => {
@@ -143,7 +144,7 @@
       <td>${areaChip(sh.area)}<div class="small muted mt-8">Target ${esc(U.fmtDate(sh.target_date))}</div></td>
       <td>${photoThumb(sh.latest_photo_id, sh.photos)}</td>
       <td>${U.statusBadge(st)}</td>
-      <td style="min-width:120px">${U.progressRow(sh.progress, U.progressClass(sh.status))}</td>
+      <td class="col-progress">${U.progressRow(sh.progress, U.progressClass(sh.status))}</td>
     </tr>`;
   }
   App.views.shutdown = async () => {
@@ -155,9 +156,9 @@
     const subtxt = isAdmin
       ? 'Daftar item shutdown — filter area, tanggal, status. Hanya baca; update progress oleh FO tim Maintenance.'
       : 'Item maintenance dikerjakan saat shutdown — lintas grup A / B / C.';
-    return `<div><h1 class="page-title">${title}</h1><div class="page-sub">${subtxt}</div></div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${title}</h1><div class="page-sub">${subtxt}</div></div></div>
       <div class="glass card">
-        <div class="flex justify-between items-center wrap gap-8"><span class="small muted">Filter</span>${U.filterCompactBtn(SHF_ID, shf, SHF_FIELDS)}</div>
+        <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(SHF_ID, shf, SHF_FIELDS)}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID</th><th>Judul</th><th>Area / Target</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
         <tbody>${items.map(shutdownRow).join('') || '<tr><td colspan="6"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
   };
@@ -185,11 +186,11 @@
     if (mf.sev) list = list.filter((t) => t.severity === mf.sev);
     if (mf.q) { const q = mf.q.toLowerCase(); list = list.filter((t) => [t.ticket_id, t.title, t.param_label, t.reporter_name, t.area, t.pic_maintenance].join(' ').toLowerCase().includes(q)); }
     if (isAdmin) {
-      return `<div><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Daftar tiket finding — filter area kerja, tanggal laporan, dan status. Foto terakhir ditampilkan; hanya FO Maintenance yang mengubah progress.</div></div>
+      return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Daftar tiket finding — filter area kerja, tanggal laporan, dan status. Foto terakhir ditampilkan; hanya FO Maintenance yang mengubah progress.</div></div></div>
         <div class="glass card">
-          <div class="flex justify-between items-center wrap gap-8"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
+          <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
           <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan</th><th>Area / Pelapor</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
-          <tbody>${list.map((t) => `<tr><td><b class="mono small">${esc(t.ticket_id)}</b></td><td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(t.param_label)}</div></td><td>${areaChip(t.area)}<div class="small mt-8">${esc(t.reporter_name)} ${U.crewBadge(t.reporter_crew)}</div><div class="small muted">${esc(U.fmtDate(t.report_date))}</div></td><td>${photoThumb(t.latest_photo_id, t.photos)}</td><td>${U.statusBadge(t.status)}</td><td style="min-width:120px">${U.progressRow(t.progress || 0, U.progressClass(t.status))}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
+          <tbody>${list.map((t) => `<tr><td><b class="mono small">${esc(t.ticket_id)}</b></td><td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(t.param_label)}</div></td><td>${areaChip(t.area)}<div class="small mt-8">${esc(t.reporter_name)} ${U.crewBadge(t.reporter_crew)}</div><div class="small muted">${esc(U.fmtDate(t.report_date))}</div></td><td>${photoThumb(t.latest_photo_id, t.photos)}</td><td>${U.statusBadge(t.status)}</td><td class="col-progress">${U.progressRow(t.progress || 0, U.progressClass(t.status))}</td></tr>`).join('') || '<tr><td colspan="6"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
     }
     const all = tdata.tickets || [];
     const cnt = { OPEN: 0, IN_PROGRESS: 0, DONE: 0, POSTPONED: 0, CANCELLED: 0, SHUTDOWN: 0 };
@@ -202,17 +203,16 @@
         <b class="small" style="display:block;margin-top:6px;font-family:var(--font-head)">${esc(sh.title)}</b>
         <div class="small muted">${areaChip(sh.area)} Target: ${esc(U.fmtDate(sh.target_date))} · ${esc(sh.shutdown_window || '—')} · PIC: ${esc(sh.pic_maintenance || '—')}</div>
         <div class="mt-8">${U.progressRow(sh.progress, U.progressClass(sh.status))}</div></div>`).join('');
-    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title">Maintenance &amp; Shutdown</h1><div class="page-sub">Tiket finding lintas grup — FO lihat semua; update hanya oleh Maintenance.</div></div>
-        ${canEditMaint() ? `<div class="seg"><button class="${!shTab ? 'active' : ''}" data-tab="tiket">Semua Tiket (${all.length})</button><button class="${shTab ? 'active' : ''}" data-tab="shutdown">Antrean Shutdown (${sItems.length})</button></div>` : ''}</div>
-      <div class="grid g-4 kpi-grid" style="grid-template-columns:repeat(6,minmax(0,1fr))">
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance &amp; Shutdown</h1><div class="page-sub">Tiket finding lintas grup — FO lihat semua; update hanya oleh Maintenance.</div></div>
+        ${canEditMaint() ? `<div class="page-head-actions"><div class="seg seg-full"><button class="${!shTab ? 'active' : ''}" data-tab="tiket">Semua Tiket (${all.length})</button><button class="${shTab ? 'active' : ''}" data-tab="shutdown">Antrean Shutdown (${sItems.length})</button></div></div>` : ''}</div>
+      <div class="grid g-4 kpi-grid logsheet-kpi">
         ${kpiMini('Open', cnt.OPEN, 'red')}${kpiMini('In Progress', cnt.IN_PROGRESS, 'blue')}${kpiMini('Done', cnt.DONE, 'green')}${kpiMini('Postponed', cnt.POSTPONED, 'amber')}${kpiMini('Cancelled', cnt.CANCELLED, '')}${kpiMini('Shutdown', cnt.SHUTDOWN, 'purple')}
       </div>
       ${shTab ? `<div class="glass card"><div class="card-title">Antrean Shutdown (${sItems.length} item)</div><div class="grid g-3 mt-12">${shCards || '<div class="empty">Belum ada item shutdown.</div>'}</div></div>` : `
       <div class="glass card">
-        <div class="flex justify-between items-center wrap gap-8"><input class="input" style="max-width:280px;min-height:40px" id="m-q" placeholder="Cari ID / pelapor…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
+        <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Parameter</th><th>Pelapor (Grup)</th><th>Foto Terakhir</th><th>Status</th><th>Progress</th><th>Aksi</th></tr></thead><tbody>${list.map((t) => ticketRow(t)).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada tiket sesuai filter.</div></td></tr>'}</tbody></table></div>
-      </div>`}
-      <style>@media(max-width:1023px){.kpi-grid[style*="repeat(6"]{grid-template-columns:repeat(3,minmax(0,1fr))!important}}</style>`;
+      </div>`}`;
   };
   function kpiMini(label, val, cls) { return `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${cls === 'red' ? 'var(--open)' : cls === 'green' ? 'var(--done)' : cls === 'blue' ? 'var(--progress)' : cls === 'purple' ? 'var(--shutdown)' : cls === 'amber' ? 'var(--postponed)' : 'inherit'}">${val}</div></div>`; }
 
@@ -241,9 +241,9 @@
         <div class="field"><label>Upload Foto Update (mengganti foto terakhir; riwayat tetap)</label><div class="flex gap-8 flex-wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="tk-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="tk-file2" accept="image/*" hidden></label></div><div id="tk-newphoto" class="photo-grid mt-8"></div></div>
         <button class="btn btn-gold btn-block mt-12" id="tk-save">${icon('check')} Simpan Update</button></div>` :
       `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('shield', 15)} Akses Read-only</div><div class="small muted mt-8">Hanya tim Maintenance yang dapat memperbarui status, progress, dan foto. Status & progress tampil otomatis di sini untuk semua grup A / B / C.</div></div>`;
-    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title" style="font-size:22px">${esc(t.ticket_id)} <span class="small muted" style="font-family:var(--font-body)">${esc(t.finding_id)}</span></h1><div class="page-sub">${esc(t.title)}</div></div><button class="btn btn-ghost" data-nav="maintenance">${icon('chevron')} Kembali</button></div>
-      <div class="grid" style="grid-template-columns:1.5fr 1fr;gap:14px">
-        <div class="flex gap-12" style="flex-direction:column">
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title page-title-sm">${esc(t.ticket_id)} <span class="small muted" style="font-family:var(--font-body)">${esc(t.finding_id)}</span></h1><div class="page-sub">${esc(t.title)}</div></div><div class="page-head-actions"><button class="btn btn-ghost" data-nav="maintenance">${icon('chevron')} Kembali</button></div></div>
+      <div class="split-2">
+        <div class="stack-col">
           <div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div class="flex gap-8">${areaChip(t.area)}${U.statusBadge(t.status)}${U.sevBadge(t.severity)}</div><span class="small muted">Dibuat ${esc(U.fmtDateTime(t.created_at))}</span></div>
             <div class="card-title mt-12">${esc(t.title)}</div><div class="small muted mono">${esc(t.param_label)}</div>
             <div class="grid g-2 mt-12"><div><div class="small muted">Pelapor</div><b class="small">${esc(t.reporter_name)}</b> ${U.crewBadge(t.reporter_crew)}</div><div><div class="small muted">Slot inspeksi</div><b class="small">${esc(U.fmtDate(t.report_date))} · ${esc(U.curShiftLabel(t.shift))} ${esc(U.typeLabel(t.inspection_type))}</b></div></div>
@@ -256,9 +256,8 @@
           <div class="glass card"><div class="card-title">Foto (${(t.photos || []).length}) ${t.latest_photo_id ? '<span class="badge b-gold small">Terakhir disorot</span>' : ''}</div><div class="photo-grid mt-12">${photos || '<div class="empty">Belum ada foto.</div>'}</div></div>
           <div class="glass card"><div class="card-title">Timeline Update</div><div class="timeline mt-8">${updates || '<div class="empty">Belum ada update.</div>'}</div></div>
         </div>
-        <div class="flex gap-12" style="flex-direction:column">${form}</div>
-      </div>
-      <style>@media(max-width:1023px){.grid[style*="1.5fr 1fr"]{grid-template-columns:1fr!important}}</style>`;
+        <div class="stack-col">${form}</div>
+      </div>`;
   };
   function condFields(t) {
     return `<div class="field"><label>Jika Postponed — alasan</label><input class="input" id="tk-postponed-reason" value="${esc(t.postpone_reason || '')}"></div>
@@ -293,9 +292,9 @@
     const stOpts = ['IN_PROGRESS', 'DONE', 'POSTPONED', 'CANCELLED'];
     const updates = (sh.updates || []).map((u) => `<div class="tl-item"><span class="tl-dot"></span><div class="tl-body"><div class="flex justify-between wrap"><b>${esc(u.old_status)} → ${esc(u.new_status)} · ${u.progress}%</b><small>${esc(U.fmtDateTime(u.at))}</small></div><small>oleh ${esc(u.by_name)} · ${esc(u.source || '')}</small>${u.note ? `<div class="small mt-8">${esc(u.note)}</div>` : ''}</div></div>`).join('');
     const photos = (sh.photos || []).map((ph) => `<div class="photo-tile ${ph.photo_id === sh.latest_photo_id ? 'latest' : ''}" data-photo-preview="${esc(U.photoUrl(ph))}"><img src="${esc(U.photoUrl(ph))}" alt="foto"></div>`).join('');
-    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title" style="font-size:22px">${esc(sh.shutdown_id)} <span class="small muted" style="font-family:var(--font-body)">${esc(sh.ticket_id)}</span></h1><div class="page-sub">${esc(sh.title)}</div></div><button class="btn btn-ghost" data-nav="maintenance">${icon('chevron')} Kembali</button></div>
-      <div class="grid" style="grid-template-columns:1.5fr 1fr;gap:14px">
-        <div class="flex gap-12" style="flex-direction:column">
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title page-title-sm">${esc(sh.shutdown_id)} <span class="small muted" style="font-family:var(--font-body)">${esc(sh.ticket_id)}</span></h1><div class="page-sub">${esc(sh.title)}</div></div><div class="page-head-actions"><button class="btn btn-ghost" data-nav="maintenance">${icon('chevron')} Kembali</button></div></div>
+      <div class="split-2">
+        <div class="stack-col">
           <div class="glass card"><div class="flex gap-8 wrap">${areaChip(sh.area)}${U.statusBadge(sh.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : sh.status)}<span class="badge b-shutdown badge-dot">Shutdown Queue</span></div>
             <div class="card-title mt-12">${esc(sh.title)}</div><div class="small muted mono">${esc(sh.param_label)}</div>
             <div class="grid g-2 mt-12"><div><div class="small muted">Target tanggal shutdown</div><b class="small">${esc(U.fmtDate(sh.target_date))}</b></div><div><div class="small muted">Shutdown window</div><b class="small">${esc(sh.shutdown_window || '—')}</b></div><div><div class="small muted">PIC Maintenance</div><b class="small">${esc(sh.pic_maintenance || '—')}</b></div><div><div class="small muted">Update terakhir</div><b class="small">${esc(U.fmtDateTime(sh.updated_at))}</b></div></div>
@@ -311,8 +310,7 @@
             <div class="field"><label>Upload Foto Update (mengganti foto terakhir; riwayat tetap)</label><div class="flex gap-8"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="sh-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="sh-file2" accept="image/*" hidden></label></div><div id="sh-newphoto" class="photo-grid mt-8"></div></div>
             <button class="btn btn-gold btn-block mt-12" id="sh-save">${icon('check')} Simpan Update</button></div>` :
           `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('shield', 15)} Akses Read-only</div><div class="small muted mt-8">Status, progress, dan foto terakhir item shutdown dapat dilihat oleh semua grup A / B / C. Perubahan hanya oleh tim Maintenance.</div></div>`}</div>
-      </div>
-      <style>@media(max-width:1023px){.grid[style*="1.5fr 1fr"]{grid-template-columns:1fr!important}}</style>`;
+      </div>`;
   };
   App.afterRender.shutdownItem = () => {
     bindPhotoPreviews();
@@ -356,14 +354,14 @@
       ? '<div class="demo-hint mt-8">Pilih tanggal &amp; shift lalu tekan <b>Cari riwayat</b> — lintas grup A / B / C.</div>'
       : (pdfHasAnyData() ? '' : '<div class="row-note mt-8">Tidak ada laporan submitted untuk tanggal/shift ini.</div>');
     const pdfReady = pf.searched && pdfHasAnyData();
-    return `<div class="flex justify-between items-center wrap gap-12"><div><h1 class="page-title">Generate &amp; Download PDF</h1><div class="page-sub">Gabungkan laporan Awal Shift dan Akhir Shift menjadi PDF Double Flash Operation Report per area atau gabungan 3 area. <span class="badge b-gold">100% Template Resmi</span></div></div>
-      <span class="badge b-soft">${icon('clock', 13)} ${esc(U.curShiftLabel(pf.shift))} Shift · ${esc(U.fmtDate(pf.date))}</span></div>
-      <div class="grid" style="grid-template-columns:.9fr 1.4fr;gap:14px">
-        <div class="flex gap-12" style="flex-direction:column">
-          <div class="glass card"><div class="card-title">Format Output PDF</div><div class="mt-12"><div class="seg" style="width:100%"><button class="${pf.mode === 'single' ? 'active' : ''}" data-pf="mode" data-v="single" style="flex:1">Per Area (3 Hal.)</button><button class="${pf.mode === 'combined' ? 'active' : ''}" data-pf="mode" data-v="combined" style="flex:1">Gabungan (9 Hal.)</button></div></div>
-            ${pf.mode === 'single' ? `<div class="card-title mt-16">Pilih Area Smelter</div><div class="mt-8" style="display:flex;flex-direction:column;gap:8px">${areaPick}</div>` : `<div class="card-title mt-16">Area Digabung</div><div class="small muted mt-8">Urutan halaman: FSF (3) → FCF (3) → Gas Handling (3). Area tanpa laporan tetap dirender sebagai form kosong.</div>`}
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Generate &amp; Download PDF</h1><div class="page-sub">Gabungkan laporan Awal Shift dan Akhir Shift menjadi PDF Double Flash Operation Report per area atau gabungan 3 area. <span class="badge b-gold">100% Template Resmi</span></div></div>
+      <div class="page-head-actions"><span class="badge b-soft">${icon('clock', 13)} ${esc(U.curShiftLabel(pf.shift))} Shift · ${esc(U.fmtDate(pf.date))}</span></div></div>
+      <div class="split-pdf">
+        <div class="stack-col">
+          <div class="glass card"><div class="card-title">Format Output PDF</div><div class="mt-12"><div class="seg seg-full"><button class="${pf.mode === 'single' ? 'active' : ''}" data-pf="mode" data-v="single">Per Area (3 Hal.)</button><button class="${pf.mode === 'combined' ? 'active' : ''}" data-pf="mode" data-v="combined">Gabungan (9 Hal.)</button></div></div>
+            ${pf.mode === 'single' ? `<div class="card-title mt-16">Pilih Area Smelter</div><div class="stack-col mt-8" style="gap:8px">${areaPick}</div>` : `<div class="card-title mt-16">Area Digabung</div><div class="small muted mt-8">Urutan halaman: FSF (3) → FCF (3) → Gas Handling (3). Area tanpa laporan tetap dirender sebagai form kosong.</div>`}
           </div>
-          <div class="glass card"><div class="grid g-2" style="gap:10px"><div><div class="card-title">Tanggal</div><input class="input mt-8" type="date" id="pf-date" value="${esc(pf.date)}"></div><div><div class="card-title">Shift</div><div class="seg mt-8" style="width:100%"><button class="${pf.shift === 'DAY' ? 'active' : ''}" data-pf="shift" data-v="DAY" style="flex:1">Day</button><button class="${pf.shift === 'NIGHT' ? 'active' : ''}" data-pf="shift" data-v="NIGHT" style="flex:1">Night</button></div></div></div>
+          <div class="glass card"><div class="grid g-2" style="gap:10px"><div><div class="card-title">Tanggal</div><input class="input mt-8" type="date" id="pf-date" value="${esc(pf.date)}"></div><div><div class="card-title">Shift</div><div class="seg seg-full mt-8"><button class="${pf.shift === 'DAY' ? 'active' : ''}" data-pf="shift" data-v="DAY">Day</button><button class="${pf.shift === 'NIGHT' ? 'active' : ''}" data-pf="shift" data-v="NIGHT">Night</button></div></div></div>
             ${searchHint}
             <button class="btn btn-gold btn-block mt-12" id="pf-search">${icon('search')} Cari riwayat inspeksi</button>
             <div class="glass card mt-12" style="padding:12px;background:var(--surface-2);box-shadow:none"><div class="card-title small">Sumber Penggabungan Kolom PDF</div><div class="mt-8">${summaryFor(pf.mode === 'single' ? pf.area : 'FSF')}${pf.mode === 'combined' ? `<div class="mt-8">${summaryFor('FCF')}</div><div class="mt-8">${summaryFor('GH')}</div>` : ''}</div></div>
@@ -374,10 +372,9 @@
         </div>
         <div class="glass card" style="padding:0;overflow:hidden;background:var(--inverse)">
           <div class="flex items-center justify-between" style="padding:12px 16px;color:#EAF1FF"><div class="flex items-center gap-8"><span style="color:var(--gold)">${icon('pdf', 16)}</span><b class="small mono">${esc(previewName())}</b></div><span class="small" style="color:#B9C7DB">${pf.mode === 'combined' ? '9 Halaman' : '3 Halaman'}</span></div>
-          <div id="pdf-preview" style="background:#EAF1FF;min-height:420px;display:flex;align-items:center;justify-content:center;color:#475569;padding:14px">${pf.previewUrl ? `<iframe src="${esc(pf.previewUrl)}" title="Preview PDF" style="width:100%;height:640px;border:none;border-radius:10px;background:#fff"></iframe>` : `<div class="empty">Tekan <b>Pratinjau PDF</b> untuk melihat hasil overlay pada template resmi — semua nilai Start/End terisi otomatis.</div>`}</div>
+          <div id="pdf-preview" class="pdf-preview-pane">${pf.previewUrl ? `<iframe src="${esc(pf.previewUrl)}" title="Preview PDF"></iframe>` : `<div class="empty">Tekan <b>Pratinjau PDF</b> untuk melihat hasil overlay pada template resmi — semua nilai Start/End terisi otomatis.</div>`}</div>
         </div>
-      </div>
-      <style>@media(max-width:1023px){.grid[style*=".9fr 1.4fr"]{grid-template-columns:1fr!important}}</style>`;
+      </div>`;
   };
   function previewName() {
     const a = pf.mode === 'combined' ? 'All' : pf.area;
@@ -460,8 +457,8 @@
       body = `<div class="glass card"><div class="card-title">Template Form (read-only)</div><div class="small muted">Template dibangkitkan otomatis dari PDF resmi — perubahan struktur dilakukan oleh admin melalui tools/build_templates.py.</div><div class="grid g-3 mt-12">${tpls}</div>
         <div class="divider"></div><div class="card-title">Pengaturan Shift</div><div class="small muted mt-8">Day: 06:00–18:00 · Night: 18:00–06:00 (WITA, 12 jam). Shift Night sebelum pukul 06:00 tercatat pada tanggal kerja sebelumnya.</div></div>`;
     }
-    return `<div><h1 class="page-title">Pengaturan</h1><div class="page-sub">Profil pengguna, ganti password, dan master data FO / crew / template.</div></div>
-      <div class="seg" style="align-self:flex-start">${tabs.join('')}</div>${body}`;
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Pengaturan</h1><div class="page-sub">Profil pengguna, ganti password, dan master data FO / crew / template.</div></div></div>
+      <div class="seg seg-full">${tabs.join('')}</div>${body}`;
   };
   App.afterRender.settings = () => {
     $$('[data-st]').forEach((b) => b.onclick = () => { settingsTab = b.dataset.st; App.render(); });
@@ -483,15 +480,15 @@
       const isDefaultTrial = String(x.username || '').toLowerCase() === 'trial';
       return `<tr><td><b class="small">${esc(x.name)}</b></td><td class="mono small">${esc(x.id_badge)}</td><td>${U.crewBadge(x.crew)}</td><td class="small">${esc((x.area_pic || []).join(', ') || '—')}</td><td>${x.active === false ? '<span class="badge b-cancelled">Nonaktif</span>' : '<span class="badge b-done">Aktif</span>'}</td><td><button class="btn btn-soft btn-sm" data-act="u-edit" data-id="${esc(x.user_id)}">Ubah</button> <button class="btn btn-ghost btn-sm" data-act="u-reset" data-id="${esc(x.user_id)}">Reset PW</button>${isDefaultTrial ? '' : ` <button class="btn btn-ghost btn-sm" style="color:var(--danger)" data-act="u-delete" data-id="${esc(x.user_id)}">${icon('trash', 14)} Hapus</button>`}</td></tr>`;
     }).join('');
-    return `<div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div><div class="card-title">Kelola Akun FO</div><div class="small muted">Daftar akun Field Operator (username = ID badge). Akun admin tidak termasuk di sini dan akun FO trial default tidak dapat dihapus.</div></div><button class="btn btn-gold btn-sm" id="u-add">${icon('plus')} Tambah Akun FO</button></div>
+    return `<div class="glass card"><div class="page-head" style="margin-bottom:12px"><div class="grow min-w-0"><div class="card-title">Kelola Akun FO</div><div class="small muted">Daftar akun Field Operator (username = ID badge). Akun admin tidak termasuk di sini dan akun FO trial default tidak dapat dihapus.</div></div><div class="page-head-actions"><button class="btn btn-gold btn-sm" id="u-add">${icon('plus')} Tambah Akun FO</button></div></div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>Nama</th><th>ID Badge / Username</th><th>Grup</th><th>Area PIC</th><th>Aktif</th><th>Aksi</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="small muted">Belum ada akun FO.</td></tr>'}</tbody></table></div></div>`;
   }
-  App.views.foAccounts = async () => `<div><h1 class="page-title">Kelola Akun FO</h1><div class="page-sub">Tambah, ubah, reset password, atau hapus akun Field Operator. Akun ini dipakai FO untuk login dan memindai QR inspeksi.</div></div>` + await accountsBody();
+  App.views.foAccounts = async () => `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Kelola Akun FO</h1><div class="page-sub">Tambah, ubah, reset password, atau hapus akun Field Operator. Akun ini dipakai FO untuk login dan memindai QR inspeksi.</div></div></div>` + await accountsBody();
 
   function openUserForm(u) {
     const isNew = !u; u = u || { name: '', id_badge: '', crew: 'A', role: 'FO', area_pic: [], active: true };
     const root = Registry.overlayModal(`
-      <div class="flex justify-between items-center"><div class="card-title">${isNew ? 'Tambah Akun' : 'Ubah Akun'}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
+      <div class="modal-head"><div class="card-title">${isNew ? 'Tambah Akun' : 'Ubah Akun'}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
       <div class="field"><label>Nama lengkap</label><input class="input" id="uf-name" value="${esc(u.name)}"></div>
       <div class="field"><label>ID Badge (username)</label><input class="input mono" id="uf-badge" value="${esc(u.id_badge)}" ${isNew ? '' : 'disabled'}></div>
       <div class="field"><label>Grup / Crew</label><div class="seg" id="uf-crew">${['A', 'B', 'C'].map((c) => `<button type="button" class="${u.crew === c ? 'active' : ''}" data-v="${c}">Grup ${c}</button>`).join('')}</div></div>

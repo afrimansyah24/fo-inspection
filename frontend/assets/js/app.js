@@ -63,7 +63,7 @@
   function sidebarHtml(route) {
     const c = App.counts(); const u = App.state.user;
     return `<aside class="sidebar glass" style="background:rgba(255,255,255,.66)">
-      <div class="brand"><img src="assets/img/logo-amman.svg" alt="Amman"><div><b>AMMAN</b><span>FO Inspection</span></div></div>
+      <div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png" alt="AMMAN"><span>FO Inspection</span></div>
       ${App.navForRole(u).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span>${n.countKey && c[n.countKey] ? `<span class="count ${n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : ''}">${c[n.countKey]}</span>` : ''}</button>`).join('')}
       <div class="nav-spacer"></div>
       ${userBlock(u)}
@@ -85,8 +85,9 @@
     bindShellEvents();
   };
   function openDrawer() {
-    const d = $('#drawer'); d.innerHTML = `<div class="brand"><img src="assets/img/logo-amman.svg" alt="Amman"><div><b>AMMAN</b><span>FO Inspection</span></div></div>
-      ${App.navForRole(App.state.user).map((n) => `<button class="nav-item" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span></button>`).join('')}
+    const route = App.state.route;
+    const d = $('#drawer'); d.innerHTML = `<div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png" alt="AMMAN"><span>FO Inspection</span></div>
+      ${App.navForRole(App.state.user).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span></button>`).join('')}
       <div class="nav-spacer"></div>${userBlock(App.state.user)}
       <button class="btn btn-ghost mt-8" data-act="logout">${icon('logout')} Keluar</button>`;
     d.classList.add('open'); $('#scrim').classList.add('open');
@@ -96,7 +97,13 @@
   function bindShellEvents() {
     document.addEventListener('click', (ev) => {
       const nav = ev.target.closest('[data-nav]');
-      if (nav) { closeDrawer(); App.go(App.routeHash(nav.dataset.nav)); return; }
+      if (nav) {
+        closeDrawer();
+        const dest = nav.dataset.nav;
+        updateNavActive(dest === 'form' ? 'start' : dest);
+        App.go(App.routeHash(dest));
+        return;
+      }
       const act = ev.target.closest('[data-act]');
       if (act && act.dataset.act === 'logout') { Api.logout(); location.hash = '#/login'; location.reload(); }
       if (ev.target.id === 'scrim') closeDrawer();
@@ -110,7 +117,8 @@
     const root = $('#app');
     root.innerHTML = `<div class="login-wrap"><div class="login-card">
       <section class="login-left">
-        <div class="flex items-center gap-12"><img src="assets/img/logo-amman.svg" width="42" height="42" alt="Amman"><div><b style="font-family:var(--font-head);font-size:15px">AMMAN</b><div class="small" style="color:#B9C7DB">PT Amman Mineral Nusa Tenggara</div></div></div>
+        <img class="login-logo" src="assets/img/logo-amman.png" alt="AMMAN" width="160" height="160">
+        <div class="small" style="color:#B9C7DB">PT Amman Mineral Nusa Tenggara</div>
         <span class="badge b-gold" style="width:max-content">● Double Flash Smelter</span>
         <h1>Digitalisasi Inspeksi Field Operator</h1>
         <p>Catat parameter FSF, FCF, dan Gas Handling 2× per shift, pantau handover antar grup, dan hasilkan PDF resmi 100% sesuai template.</p>
@@ -121,9 +129,8 @@
         </div>
       </section>
       <section class="login-right">
-        <div class="seg" style="align-self:flex-start"><button class="active" disabled>1. Masuk ID Badge</button><button disabled>2. Mulai Inspeksi</button></div>
-        <h2 style="font-size:24px;margin-top:18px">Masuk Akun Operator</h2>
-        <p class="muted small">Gunakan ID Badge masing-masing untuk akuntabilitas pengisian per shift.</p>
+        <h2 style="font-size:24px;margin-top:0">Selamat Datang</h2>
+        <p class="muted small">Masuk dengan username dan password Anda untuk melanjutkan.</p>
         <form id="login-form" autocomplete="on">
           <div class="field"><label for="lg-user">Username (ID Badge)</label>
             <input id="lg-user" class="input" name="username" placeholder="Contoh: 10700300 atau trial" autocomplete="username" required></div>
@@ -134,7 +141,7 @@
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
         </form>
         <div class="demo-hint">Akun default: Admin <b class="mono">admin</b> / <b class="mono">admin</b> (kelola logsheet &amp; akun FO) · Field Operator <b class="mono">trial</b> / <b class="mono">trial</b> (inspeksi)</div>
-        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login.</span><span class="mono">v1.3.4</span></div>
+        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login.</span><span class="mono">v1.3.5</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#login-form').onsubmit = async (e) => {
@@ -161,6 +168,66 @@
     App.state.booted = true;
   };
 
+  App._renderGen = 0;
+  function isSubRoute(route, sub) {
+    return route === 'form' || route === 'ticket' || (route === 'reports' && !!sub) || (route === 'shutdown' && !!sub);
+  }
+  function mobileTopHtml(route, isSub) {
+    const u = App.state.user;
+    const topName = u.name.split(' ')[0];
+    const topMeta = u.crew ? `Grup ${esc(u.crew)}` : esc(U.roleLabel[u.role] || u.role);
+    return `<div class="mobile-top">${isSub
+      ? `<button class="btn btn-ghost btn-icon" data-act="back" aria-label="Kembali">${icon('chevron')}</button><div class="grow min-w-0"><b class="mobile-top-title">${esc(App.state.title || 'AMMAN FO Inspection')}</b></div>`
+      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img class="brand-logo" src="assets/img/logo-amman.png" alt="AMMAN"><div class="grow min-w-0"><b class="mobile-top-title">FO Inspection</b><div class="small muted text-ellipsis">${esc(topName)} · ${topMeta}</div></div>`}</div>`;
+  }
+  function pageSkeleton() {
+    return `<div class="page-skeleton" aria-hidden="true"><div class="sk-line skeleton"></div><div class="sk-block skeleton"></div><div class="sk-line skeleton" style="width:42%;max-width:200px"></div><div class="sk-block skeleton" style="height:88px"></div></div>`;
+  }
+  function wireMainChrome(main, route, sub) {
+    const isSub = isSubRoute(route, sub);
+    let bt = $('#bottom-tabs');
+    if (!bt) { bt = h('<nav class="bottom-tabs" id="bottom-tabs"></nav>'); document.body.appendChild(bt); }
+    if (!bt.dataset.wired) { bt.innerHTML = bottomTabs(route); bt.dataset.wired = '1'; }
+    else updateNavActive(route);
+    bt.style.display = (isSub || App.isAdmin()) ? 'none' : '';
+    main.classList.toggle('has-bottom-tabs', !(isSub || App.isAdmin()));
+    const db = $('#btn-drawer'); if (db) db.onclick = openDrawer;
+    const back = main.querySelector('[data-act="back"]');
+    if (back) back.onclick = () => (history.length > 1 ? history.back() : App.go('#/dashboard'));
+    window.scrollTo(0, 0);
+  }
+  function paintShellEarly(route, sub) {
+    const main = $('#main');
+    if (!main) return;
+    const isSub = isSubRoute(route, sub);
+    main.innerHTML = `${mobileTopHtml(route, isSub)}<div class="page-body">${pageSkeleton()}</div>`;
+    wireMainChrome(main, route, sub);
+  }
+  function runAfterRender(route, sub, params) {
+    if (route === 'shutdown' && sub && App.afterRender.shutdownItem) App.afterRender.shutdownItem();
+    else if (App.afterRender[route]) App.afterRender[route](params);
+  }
+  App.paintMain = async (route, sub, params, gen) => {
+    const isSub = isSubRoute(route, sub);
+    let html = '';
+    const page = sub ? (route + '.' + sub) : route;
+    if (route === 'form') html = await App.views.form(params);
+    else if (route === 'ticket') html = await App.views.ticket(sub);
+    else if (route === 'shutdown' && sub) html = await App.views.shutdownItem(sub);
+    else if (route === 'reports' && sub) html = await App.views.reportDetail(sub);
+    else if (App.views[page]) html = await App.views[page](params);
+    else if (App.views[route]) html = await App.views[route](params);
+    else html = `<div class="glass card">Halaman tidak ditemukan.</div>`;
+    if (gen !== App._renderGen) return;
+    const main = $('#main');
+    if (!main) return;
+    const body = $('.page-body', main);
+    if (body) body.innerHTML = html;
+    else main.innerHTML = `${mobileTopHtml(route, isSub)}<div class="page-body">${html}</div>`;
+    wireMainChrome(main, route, sub);
+    runAfterRender(route, sub, params);
+  };
+
   App.render = async () => {
     const { route, sub, sub2, params } = App.parseHash();
     App.state.route = route; App.state.params = params; App.state.sub = sub; App.state.sub2 = sub2;
@@ -184,37 +251,29 @@
       App.go('#/shutdown');
       return;
     }
-    // shell is mounted once
-    if (!$('#main')) { App.mountShell(); }
-    const wantSummary = route === 'dashboard' || route === 'reports' || route === 'findings' || route === 'maintenance' || route === 'shutdown';
-    await App.refreshSummary(wantSummary);
+    if (!$('#main')) App.mountShell();
+    const gen = ++App._renderGen;
     updateNavActive(route);
-    const main = $('#main'); main.className = 'main has-bottom-tabs';
-    // mobile top bar
-    const isSub = route === 'form' || route === 'ticket' || (route === 'reports' && !!sub) || (route === 'shutdown' && !!sub);
-    let html = '';
-    const page = sub ? (route + '.' + sub) : route;
-    if (route === 'form') html = await App.views.form(params);
-    else if (route === 'ticket') html = await App.views.ticket(sub);
-    else if (route === 'shutdown' && sub) html = await App.views.shutdownItem(sub);
-    else if (route === 'reports' && sub) html = await App.views.reportDetail(sub);
-    else if (App.views[page]) html = await App.views[page](params);
-    else if (App.views[route]) html = await App.views[route](params);
-    else html = `<div class="glass card">Halaman tidak ditemukan.</div>`;
-    main.innerHTML = `<div class="mobile-top">${isSub
-      ? `<button class="btn btn-ghost btn-icon" data-act="back" aria-label="Kembali">${icon('chevron')}</button><div class="grow"><b style="font-family:var(--font-head)">${esc(App.state.title || 'AMMAN FO Inspection')}</b></div>`
-      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img src="assets/img/logo-amman.svg" width="30" height="30" alt="Amman"><div class="grow"><b style="font-family:var(--font-head);font-size:14px">AMMAN FO</b><div class="small muted">${esc(App.state.user.name.split(' ')[0])} · ${App.state.user.crew ? 'Grup ' + esc(App.state.user.crew) : esc(U.roleLabel[App.state.user.role])}</div></div>`}</div>` + html;
-    // bottom tabs (not on form/ticket deep views)
-    let bt = $('#bottom-tabs'); if (!bt) { bt = h('<nav class="bottom-tabs" id="bottom-tabs"></nav>'); document.body.appendChild(bt); }
-    if (!bt.dataset.wired) { bt.innerHTML = bottomTabs(route); bt.dataset.wired = '1'; }
-    else updateNavActive(route);
-    bt.style.display = (isSub || App.isAdmin()) ? 'none' : '';
-    if (isSub || App.isAdmin()) main.classList.remove('has-bottom-tabs');
-    const db = $('#btn-drawer'); if (db) db.onclick = openDrawer;
-    const back = main.querySelector('[data-act="back"]'); if (back) back.onclick = () => history.length > 1 ? history.back() : App.go('#/dashboard');
-    window.scrollTo(0, 0);
-    if (route === 'shutdown' && sub && App.afterRender.shutdownItem) App.afterRender.shutdownItem();
-    else if (App.afterRender[route]) App.afterRender[route](params);
+    paintShellEarly(route, sub);
+    const main = $('#main');
+    const dashRoutes = ['dashboard', 'reports', 'findings', 'maintenance', 'shutdown'];
+    void App.refreshSummary(dashRoutes.indexOf(route) >= 0).then(() => {
+      if (gen !== App._renderGen) return;
+      updateNavActive(App.state.route);
+      if (App.state.route === 'dashboard') {
+        App.views.dashboard().then((h) => {
+          if (gen !== App._renderGen) return;
+          const body = $('.page-body', main);
+          if (body) body.innerHTML = h;
+          if (App.afterRender.dashboard) App.afterRender.dashboard();
+        });
+      }
+    });
+    try { await App.paintMain(route, sub, params, gen); }
+    catch (e) {
+      if (gen !== App._renderGen) return;
+      main.innerHTML = `<div class="mobile-top"></div><div class="page-body"><div class="glass card">Gagal memuat halaman: ${esc(e.message || 'error')}</div></div>`;
+    }
   };
   App.afterRender = {};
   App.views = {};
@@ -286,11 +345,11 @@
     if (myDraft) tasks.push(`<div class="glass card" style="padding:12px"><div class="flex gap-8 items-center"><span class="badge b-gold">${esc(myDraft.area)}</span><div class="grow"><b class="small">Lanjutkan Draft — ${esc(U.typeLabel(myDraft.inspection_type))} ${esc(U.curShiftLabel(myDraft.shift))}</b><div class="small muted">terakhir ${esc(U.fmtDateTime(myDraft.updated_at))}</div></div></div><button class="btn btn-gold btn-sm btn-block mt-8" data-act="open-report" data-id="${esc(myDraft.report_id)}">Lanjutkan Draft</button></div>`);
     else tasks.push(`<div class="glass card" style="padding:12px"><b class="small">Belum ada draft aktif</b><div class="small muted">Mulai inspeksi ${U.curShiftLabel(shift)} — Awal atau Akhir Shift.</div></div>`);
     const roster = (s.roster || []).slice(0, 3);
-    return `<div class="flex justify-between items-center wrap gap-12">
-        <div><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Mulai inspeksi dengan <b>memindai barcode/QR</b> di area atau peralatan. Nilai handover <b>${esc(shift === 'DAY' ? 'Night Akhir' : 'Day Akhir')}</b> tampil di form setelah scan.</div></div>
-        <div class="flex gap-8 items-center"><span class="badge b-soft">${icon('clock', 13)} ${esc(U.curShiftLabel(shift))} Shift · ${esc(U.SHIFT[shift].hours)}</span><button class="btn btn-gold" data-nav="start">${icon('plus')} Mulai Inspeksi</button></div>
+    return `<div class="page-head">
+        <div class="grow min-w-0"><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Mulai inspeksi dengan <b>memindai barcode/QR</b> di area atau peralatan. Nilai handover <b>${esc(shift === 'DAY' ? 'Night Akhir' : 'Day Akhir')}</b> tampil di form setelah scan.</div></div>
+        <div class="page-head-actions"><span class="badge b-soft">${icon('clock', 13)} ${esc(U.curShiftLabel(shift))} · ${esc(U.SHIFT[shift].hours)}</span><button class="btn btn-gold btn-sm" data-nav="start">${icon('plus')} Mulai</button></div>
       </div>
-      <div class="glass card" style="display:grid;grid-template-columns:1.6fr 1fr;gap:18px;align-items:center">
+      <div class="glass card dash-hero">
         <div><div class="flex gap-8 wrap"><span class="badge b-soft badge-dot">PIC Area: ${esc((u.area_pic || []).map((a) => a).join(', ') || '—')} · Grup ${esc(u.crew || '—')}</span></div>
           <div class="mt-12 flex gap-16 items-center wrap"><div><div style="font-family:var(--font-head);font-weight:800;font-size:22px">${esc(today && U.fmtDate(today))}</div><div class="small muted">${icon('clock', 12)} Shift ${esc(U.curShiftLabel(shift))} · ${esc(U.SHIFT[shift].hours)} WITA</div></div>
           <div class="flex gap-16"><div><div class="small muted">Laporan Hari Ini</div><b class="mono" style="font-size:20px">${c.todaySubmitted}<span class="muted">/${c.todaySlots}</span></b></div>
@@ -303,11 +362,11 @@
         ${kpiCard('Finding Open', `${c.openTickets} Tiket`, `Open ${st.OPEN || 0} · In Progress ${st.IN_PROGRESS || 0}`, 'alert', 'red')}
         ${kpiCard('Item Shutdown', `${c.shutdown} Item`, `Rata-rata ${c.avgShutdownProgress}% progres`, 'power', 'purple')}
       </div>
-      <div class="grid" style="grid-template-columns:1.7fr 1fr;gap:14px" id="dash-mid">
-        <div class="glass card"><div class="flex justify-between items-center"><div><div class="card-title">Status Area PIC Anda</div><div class="small muted">Lanjutkan draft yang ada, atau buka <b>Mulai Inspeksi</b> untuk scan QR.</div></div><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf', 14)} PDF</button></div>
+      <div class="dash-mid" id="dash-mid">
+        <div class="glass card"><div class="card-head"><div class="grow min-w-0"><div class="card-title">Status Area PIC Anda</div><div class="small muted">Lanjutkan draft yang ada, atau buka <b>Mulai Inspeksi</b> untuk scan QR.</div></div><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf', 14)} PDF</button></div>
           <div class="flex gap-12 mt-12" style="flex-direction:column">${areaCards}</div></div>
         <div class="glass card" style="background:var(--inverse);color:#EAF1FF;border-color:rgba(255,255,255,.12)">
-          <div class="flex justify-between items-center"><b style="font-family:var(--font-head)">Progres Maintenance</b><span class="small" style="color:#B9C7DB">Grup A / B / C</span></div>
+          <div class="card-head"><b class="grow min-w-0" style="font-family:var(--font-head)">Progres Maintenance</b><span class="small" style="color:#B9C7DB">Grup A / B / C</span></div>
           <div class="mt-12" style="display:flex;flex-direction:column;gap:12px">
             ${progLine('In Progress', `${st.IN_PROGRESS || 0} Tiket`, avgProgress(s.recent, 'IN_PROGRESS'), 'p-blue')}
             ${progLine('Selesai Minggu Ini', `${st.DONE || 0} Tiket`, 100, 'p-green')}
@@ -317,9 +376,9 @@
           <div class="small mt-12" style="color:#FFE9A8">Catatan Handover (${shift === 'DAY' ? 'Night Akhir' : 'Day Akhir'}) — nilai referensi tiap parameter tampil di kolom riwayat form.</div>
         </div>
       </div>
-      <div class="glass card"><div class="flex justify-between items-center"><div class="card-title">Finding & Tiket Maintenance Terbaru</div><button class="btn btn-soft btn-sm" data-nav="maintenance">Lihat Semua</button></div>
+      <div class="glass card"><div class="card-head"><div class="card-title">Finding & Tiket Maintenance Terbaru</div><button class="btn btn-soft btn-sm" data-nav="maintenance">Lihat Semua</button></div>
         <div class="grid g-3 mt-12">${recent}</div></div>
-      <style>@media(max-width:1023px){#dash-mid{grid-template-columns:1fr!important}}@media(max-width:479px){#dash-mid{grid-template-columns:1fr!important}}</style>`;
+      `;
   };
   App.picName = (area) => {
     // PIC name is derived from the roster-ish info in summary; fallback known names
@@ -445,13 +504,13 @@
         </div>`;
 
     if (!st.scanConfirmed) {
-      return `<div><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Langkah 1: <b>pindai QR</b> di label area atau peralatan. Setelah lokasi dikonfirmasi, baru atur shift dan mulai form.</div></div>
+      return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Langkah 1: <b>pindai QR</b> di label area atau peralatan. Setelah lokasi dikonfirmasi, baru atur shift dan mulai form.</div></div></div>
       ${scanBlock}`;
     }
 
     const sum = scanTargetSummary(st.resolved);
-    return `<div class="flex justify-between items-start gap-12 wrap"><div><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Lokasi dikonfirmasi — atur <b>sesi kerja</b> lalu mulai atau lanjutkan inspeksi.</div></div>
-      <button type="button" class="btn btn-ghost btn-sm" id="st-reset-scan">${icon('search')} Ganti lokasi / scan ulang</button></div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Mulai Inspeksi</h1><div class="page-sub">Lokasi dikonfirmasi — atur <b>sesi kerja</b> lalu mulai atau lanjutkan inspeksi.</div></div>
+      <div class="page-head-actions"><button type="button" class="btn btn-ghost btn-sm" id="st-reset-scan">${icon('search')} Ganti lokasi / scan ulang</button></div></div>
       <div class="glass card mt-12" style="padding:14px;background:var(--surface-2);box-shadow:none">
         <div class="small muted">Lokasi inspeksi</div><b style="font-family:var(--font-head)">${esc(sum.kind)} · ${esc(sum.title)}</b>
         ${sum.sub ? `<div class="small muted mt-4">${esc(sum.sub)}</div>` : ''}
@@ -512,8 +571,8 @@
   function openScanVerifyModal(st, resolved, token) {
     const sum = scanTargetSummary(resolved);
     const root = Registry.overlayModal(`
-      <div class="flex justify-between items-start gap-12">
-        <div>
+      <div class="modal-head">
+        <div class="grow min-w-0">
           <div class="card-title">${icon('search', 16)} Verifikasi lokasi scan</div>
           <div class="small muted">Pastikan barcode yang terbaca sesuai lokasi Anda berada.</div>
         </div>

@@ -235,7 +235,7 @@
       }
       return `<div class="field"><label>${U.esc(f.label)}</label><select class="input" data-fk="${U.esc(f.key)}">${opts.map((o) => `<option value="${U.esc(o.v)}" ${String(val) === String(o.v) ? 'selected' : ''}>${U.esc(o.l)}</option>`).join('')}</select></div>`;
     };
-    const root = Registry.overlayModal(`<div class="flex justify-between items-center"><div class="card-title">${U.icon('filter', 16)} Filter</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${U.icon('x')}</button></div>
+    const root = Registry.overlayModal(`<div class="modal-head"><div class="card-title">${U.icon('filter', 16)} Filter</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${U.icon('x')}</button></div>
       <div class="mt-12" style="display:flex;flex-direction:column;gap:10px">${fields.map(mkField).join('')}</div>
       <div class="flex gap-8 mt-16"><button type="button" class="btn btn-gold grow" id="fp-apply">${U.icon('check')} Terapkan</button><button type="button" class="btn btn-ghost" id="fp-reset">Reset</button></div>`);
     fields.filter((f) => f.type === 'segment').forEach((f) => {

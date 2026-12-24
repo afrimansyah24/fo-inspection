@@ -67,7 +67,7 @@
     const isNew = !area;
     area = area || { code: '', name: '', legacy_key: '', active: true };
     const root = Registry.overlayModal(`
-      <div class="flex justify-between items-center"><div class="card-title">${isNew ? 'Tambah Area Logsheet' : 'Ubah Area'}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
+      <div class="modal-head"><div class="card-title">${isNew ? 'Tambah Area Logsheet' : 'Ubah Area'}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
       <div class="field"><label>Kode area (unik)</label><input class="input mono" id="la-code" value="${esc(area.code)}" placeholder="FSF / PUMP-1" ${isNew ? '' : 'disabled'}></div>
       <div class="field"><label>Nama tampilan</label><input class="input" id="la-name" value="${esc(area.name)}"></div>
       <div class="field"><label>Legacy key (FSF, FCF, GH — opsional)</label><input class="input mono" id="la-leg" value="${esc(area.legacy_key || '')}" placeholder="kosongkan untuk area baru"></div>
@@ -135,7 +135,7 @@
       ? (eq.parameters || []).map((p, i) => paramRowHtml(p, i)).join('')
       : paramRowHtml(null, 0);
     const root = Registry.overlayModal(`
-      <div class="flex justify-between items-center"><div class="card-title">${isNew ? 'Tambah Equipment' : 'Ubah Equipment'}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
+      <div class="modal-head"><div class="card-title">${isNew ? 'Tambah Equipment' : 'Ubah Equipment'}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
       <div class="field"><label>Nama equipment / panel</label><input class="input" id="le-name" value="${esc(eq.name)}"></div>
       <div class="grid g-2 gap-8">
         <div class="field"><label>Kode section (opsional)</label><input class="input mono" id="le-sec" value="${esc(eq.section_code || '')}"></div>
@@ -143,7 +143,7 @@
       </div>
       <label class="field"><input type="checkbox" id="le-active" ${eq.active !== false ? 'checked' : ''} style="accent-color:var(--gold-deep)"> Equipment aktif</label>
       <div class="divider"></div>
-      <div class="flex justify-between items-center"><div class="card-title">Parameter inspeksi</div><button type="button" class="btn btn-soft btn-sm" id="le-add-param">${icon('plus')} Parameter</button></div>
+      <div class="card-head"><div class="card-title">Parameter inspeksi</div><button type="button" class="btn btn-soft btn-sm" id="le-add-param">${icon('plus')} Parameter</button></div>
       <div id="le-params" class="flex flex-col gap-8 mt-8">${rows}</div>
       ${!isNew && eq.qr_token ? `<div class="mt-12">${qrBox(eq.qr_token, 'QR Equipment — cetak untuk kotak alat')}</div>` : ''}
       <button class="btn btn-gold btn-block mt-16" id="le-save">${icon('check')} Simpan</button>`);
@@ -196,12 +196,12 @@
           <button class="btn btn-ghost btn-sm" data-act="eq-qr" data-id="${esc(e.equipment_id)}">QR</button></td>
     </tr>`).join('');
     return `<div class="glass card">
-      <div class="flex justify-between items-center wrap gap-8">
-        <div>
+      <div class="card-head">
+        <div class="grow min-w-0">
           <div class="card-title">Kelola Logsheet (Area &amp; Equipment)</div>
           <div class="small muted">Tambah area/equipment, atur parameter inspeksi, dan cetak QR untuk FO memindai sebelum mengisi form.</div>
         </div>
-        <div class="flex gap-8 wrap">
+        <div class="page-head-actions">
           <button type="button" class="btn btn-soft btn-sm" id="ls-seed">${icon('download')} Seed default FSF/FCF/GH</button>
           <button type="button" class="btn btn-gold btn-sm" id="ls-add-area">${icon('plus')} Area baru</button>
         </div>
@@ -215,7 +215,7 @@
       </div>
       ${curArea && curArea.qr_token ? `<div class="mt-12" style="max-width:220px">${qrBox(curArea.qr_token, `Area ${esc(curArea.code)}`)}</div>` : ''}
       <div class="divider"></div>
-      <div class="flex justify-between items-center wrap gap-8">
+      <div class="card-head">
         <div class="card-title">Equipment di area ini</div>
         <button type="button" class="btn btn-gold btn-sm" id="ls-add-eq" ${st.areaId ? '' : 'disabled'}>${icon('plus')} Tambah equipment</button>
       </div>
@@ -242,7 +242,7 @@
       const areas = await loadAreas();
       const a = areas.find((x) => x.area_id === st.areaId);
       if (!a || !a.qr_token) return;
-      const root = Registry.overlayModal(`<div class="flex justify-between"><div class="card-title">QR Area ${esc(a.code)}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>${qrBox(a.qr_token, a.name)}`);
+      const root = Registry.overlayModal(`<div class="modal-head"><div class="card-title">QR Area ${esc(a.code)}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>${qrBox(a.qr_token, a.name)}`);
       mountQrCodes(root);
       $$('[data-act="copy-token"]', root).forEach((b) => b.onclick = () => copyToken(b.dataset.token));
     };
@@ -254,7 +254,7 @@
     $$('[data-act="eq-qr"]').forEach((b) => b.onclick = async () => {
       const { equipment } = await Api.logsheet.equipmentGet(b.dataset.id);
       if (!equipment.qr_token) return;
-      const root = Registry.overlayModal(`<div class="flex justify-between"><div class="card-title">QR ${esc(equipment.name)}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>${qrBox(equipment.qr_token, equipment.name)}`);
+      const root = Registry.overlayModal(`<div class="modal-head"><div class="card-title">QR ${esc(equipment.name)}</div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>${qrBox(equipment.qr_token, equipment.name)}`);
       mountQrCodes(root);
       $$('[data-act="copy-token"]', root).forEach((btn) => btn.onclick = () => copyToken(btn.dataset.token));
     });
@@ -270,7 +270,7 @@
   }
 
   App.views.logsheet = async () => {
-    const hdr = `<div><h1 class="page-title">Kelola Logsheet</h1><div class="page-sub">Area, equipment, parameter inspeksi, dan cetak QR untuk Field Operator.</div></div>`;
+    const hdr = `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Kelola Logsheet</h1><div class="page-sub">Area, equipment, parameter inspeksi, dan cetak QR untuk Field Operator.</div></div></div>`;
     return hdr + await renderBody();
   };
   App.afterRender.logsheet = afterRender;
