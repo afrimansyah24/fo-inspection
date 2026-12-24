@@ -374,17 +374,91 @@
 
   // ---------- dashboard ----------
 
+  function shutdownStats(items) {
+    const list = items || [];
+    const by = { IN_PROGRESS: 0, DONE: 0, POSTPONED: 0, CANCELLED: 0 };
+    list.forEach((x) => { const k = x.status || 'IN_PROGRESS'; by[k] = (by[k] || 0) + 1; });
+    const avg = list.length ? Math.round(list.reduce((a, x) => a + (x.progress || 0), 0) / list.length) : 0;
+    return { by, total: list.length, avg };
+  }
+  function dashKpiMini(label, val, col) {
+    return `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${col}">${val}</div></div>`;
+  }
+  function siteAreaMonitorCards(s) {
+    return ['FSF', 'FCF', 'GH'].map((a) => {
+      const b = s.byArea[a] || { submitted: 0, draft: 0 };
+      const pctArea = b.submitted >= 4 ? 100 : Math.round((b.submitted / 4) * 100);
+      return `<div class="area-card ${b.submitted >= 4 ? 'active' : ''}">
+        <span class="area-ico">${a === 'GH' ? 'GH' : a}</span>
+        <div class="grow"><b style="font-family:var(--font-head);font-size:14px">${esc(U.areaName[a] || a)}</b>
+          <div class="small muted">${b.submitted}/4 slot submitted hari ini · ${b.draft} draft aktif</div>
+          <div class="flex gap-8 mt-8 wrap items-center">${U.progress(pctArea)}<span class="small mono">${pctArea}%</span></div>
+        </div></div>`;
+    }).join('');
+  }
+  function dashMaintShutdownPanels(s, darkBg) {
+    const c = s.kpi || {};
+    const st = c.statuses || {};
+    const sh = shutdownStats(s.shutdownItems);
+    const shAvg = c.avgShutdownProgress != null ? c.avgShutdownProgress : sh.avg;
+    const subMuted = darkBg ? 'color:#B9C7DB' : '';
+    const cardCls = darkBg
+      ? 'glass card" style="background:var(--inverse);color:#EAF1FF;border-color:rgba(255,255,255,.12)'
+      : 'glass card';
+    const progTrack = darkBg ? 'rgba(255,255,255,.14)' : 'var(--surface-3)';
+    const pl = (label, val, pct, cls) => {
+      const p = Math.max(0, Math.min(100, Number(pct) || 0));
+      return `<div><div class="flex justify-between small"><span>${esc(label)} (${esc(val)})</span><b class="mono">${p}%</b></div><div class="progress ${cls}" style="margin-top:6px;background:${progTrack}"><i style="width:${p}%"></i></div></div>`;
+    };
+    return `<div class="${cardCls}">
+      <div class="card-head"><b class="grow min-w-0" style="font-family:var(--font-head)">Progres Maintenance</b><span class="small" style="${subMuted}">${c.ticketsTotal || 0} tiket total</span></div>
+      <div class="mt-12" style="display:flex;flex-direction:column;gap:12px">
+        ${pl('Open', `${st.OPEN || 0} Tiket`, avgProgress(s.recent, 'OPEN'), 'p-blue')}
+        ${pl('In Progress', `${st.IN_PROGRESS || 0} Tiket`, avgProgress(s.recent, 'IN_PROGRESS'), 'p-blue')}
+        ${pl('Selesai', `${st.DONE || 0} Tiket`, st.DONE ? 100 : 0, 'p-green')}
+        ${pl('Shutdown / Postponed', `${(st.SHUTDOWN || 0) + (st.POSTPONED || 0)} Tiket`, avgProgress(s.recent, 'SHUTDOWN') || avgProgress(s.recent, 'POSTPONED'), 'p-purple')}
+      </div>
+      <div class="card-head mt-20"><b class="grow min-w-0" style="font-family:var(--font-head)">Progres Shutdown</b><span class="small" style="${subMuted}">${sh.total} item antrian</span></div>
+      <div class="mt-12" style="display:flex;flex-direction:column;gap:12px">
+        ${pl('Aktif / In Progress', `${sh.by.IN_PROGRESS || 0} Item`, shAvg, 'p-purple')}
+        ${pl('Postponed', `${sh.by.POSTPONED || 0} Item`, avgProgress(s.shutdownItems, 'POSTPONED'), 'p-blue')}
+        ${pl('Selesai', `${sh.by.DONE || 0} Item`, sh.by.DONE ? 100 : 0, 'p-green')}
+        ${pl('Rata-rata progres queue', `${sh.total} Item`, shAvg, 'p-purple')}
+      </div>
+    </div>`;
+  }
 
   App.views.dashboardAdmin = async () => {
     const s = App.state.summary || await Api.dashboard.summary();
-    const st = (s.kpi && s.kpi.statuses) || {};
-    const k = s.kpi || {};
-    const kpi = (label, val, col) => `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${col}">${val}</div></div>`;
+    const c = s.kpi || {};
+    const st = c.statuses || {};
+    const shift = U.currentShift();
+    const today = U.shiftWorkDate();
+    const pct = c.todaySlots ? Math.round(c.todaySubmitted / c.todaySlots * 100) : 0;
     const recent = (s.recent || []).map((tk) => ticketMini(tk)).join('') || '<div class="empty">Belum ada tiket.</div>';
-    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Beranda Admin</h1><div class="page-sub">Ringkasan tiket maintenance dari semua FO — riwayat penuh di menu Maintenance / Shutdown.</div></div></div>
-      <div class="grid g-4 kpi-grid logsheet-kpi">${kpi('Belum selesai', k.ticketsOpen || 0, 'var(--open)')}${kpi('Selesai', k.ticketsDone || 0, 'var(--done)')}${kpi('Total tiket', k.ticketsTotal || 0, 'inherit')}${kpi('Shutdown', st.SHUTDOWN || 0, 'var(--shutdown)')}</div>
-      <div class="glass card"><div class="card-title">Tiket terbaru</div><div class="grid g-3 mt-12">${recent}</div>
-      <button class="btn btn-gold btn-block mt-12" data-nav="maintenance">${icon('wrench')} Buka Maintenance</button></div>`;
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Beranda Admin</h1><div class="page-sub">Pantau kepatuhan inspeksi hari ini, progres maintenance & shutdown seluruh site.</div></div>
+      <div class="page-head-actions"><span class="badge b-soft">${icon('clock', 13)} ${esc(U.curShiftLabel(shift))} · ${esc(U.SHIFT[shift].hours)}</span><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf')} PDF</button></div></div>
+      <div class="glass card dash-hero">
+        <div><div class="flex gap-8 wrap"><span class="badge b-soft badge-dot">Site-wide · FSF · FCF · GH</span></div>
+          <div class="mt-12 flex gap-16 items-center wrap"><div><div style="font-family:var(--font-head);font-weight:800;font-size:22px">${esc(today && U.fmtDate(today))}</div><div class="small muted">${icon('clock', 12)} Shift ${esc(U.curShiftLabel(shift))} · ${esc(U.SHIFT[shift].hours)} WITA</div></div>
+          <div class="flex gap-16"><div><div class="small muted">Laporan Hari Ini</div><b class="mono" style="font-size:20px">${c.todaySubmitted || 0}<span class="muted">/${c.todaySlots || 12}</span></b></div>
+          <div><div class="small muted">Kepatuhan Shift</div><div class="flex items-center gap-8"><b class="mono" style="font-size:20px">${pct}%</b>${U.progress(pct)}</div></div></div></div></div>
+        <div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="small muted">Tiket Maintenance</div><div class="flex items-center gap-12 mt-8"><b class="mono" style="font-size:20px">${c.ticketsOpen || 0}</b><div class="small">belum selesai · <span class="muted">selesai ${c.ticketsDone || 0} / total ${c.ticketsTotal || 0}</span></div></div></div>
+      </div>
+      <div class="grid g-4 kpi-grid">
+        ${kpiCard('Laporan Hari Ini', `${c.todaySubmitted || 0} / ${c.todaySlots || 12} Slot`, 'FSF · FCF · GH', 'check', 'green')}
+        ${kpiCard('Tiket Aktif', `${c.ticketsOpen || 0} Open`, `Selesai ${c.ticketsDone || 0} · Total ${c.ticketsTotal || 0}`, 'wrench', 'red')}
+        ${kpiCard('Maintenance Status', `${(st.OPEN || 0) + (st.IN_PROGRESS || 0)} Proses`, `Done ${st.DONE || 0} · Postponed ${st.POSTPONED || 0}`, 'activity', '')}
+        ${kpiCard('Item Shutdown', `${c.shutdown || 0} Item`, `Rata-rata ${c.avgShutdownProgress || 0}% progres`, 'power', 'purple')}
+      </div>
+      <div class="grid g-4 kpi-grid logsheet-kpi mt-8">${dashKpiMini('Open', st.OPEN || 0, 'var(--open)')}${dashKpiMini('In Progress', st.IN_PROGRESS || 0, 'var(--progress)')}${dashKpiMini('Selesai', st.DONE || 0, 'var(--done)')}${dashKpiMini('Shutdown tiket', st.SHUTDOWN || 0, 'var(--shutdown)')}</div>
+      <div class="dash-mid" id="dash-mid">
+        <div class="glass card"><div class="card-head"><div class="grow min-w-0"><div class="card-title">Status Inspeksi per Area</div><div class="small muted">Slot submitted & draft aktif — hari ini.</div></div><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf', 14)} Laporan PDF</button></div>
+          <div class="flex gap-12 mt-12" style="flex-direction:column">${siteAreaMonitorCards(s)}</div></div>
+        ${dashMaintShutdownPanels(s, true)}
+      </div>
+      <div class="glass card"><div class="card-head"><div class="card-title">Tiket Maintenance Terbaru</div><div class="flex gap-8 wrap"><button class="btn btn-soft btn-sm" data-nav="maintenance">${icon('wrench')} Maintenance</button><button class="btn btn-soft btn-sm" data-nav="shutdown">${icon('power')} Shutdown</button></div></div>
+        <div class="grid g-3 mt-12">${recent}</div></div>`;
   };
 
   App.views.dashboardCro = async () => {
@@ -392,16 +466,29 @@
     const s = App.state.summary || await Api.dashboard.summary();
     const hour = new Date().getHours();
     const greet = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 19 ? 'Selamat Sore' : 'Selamat Malam';
-    const st = (s.kpi && s.kpi.statuses) || {};
-    const k = s.kpi || {};
+    const c = s.kpi || {};
+    const st = c.statuses || {};
+    const shift = U.currentShift();
+    const today = U.shiftWorkDate();
+    const pct = c.todaySlots ? Math.round(c.todaySubmitted / c.todaySlots * 100) : 0;
     const recent = (s.recent || []).map((tk) => ticketMini(tk)).join('') || '<div class="empty">Belum ada tiket maintenance.</div>';
-    const kpi = (label, val, col) => `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${col}">${val}</div></div>`;
-    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Semua temuan FO masuk Maintenance. Isi nomor SAP di tiket; FO hanya melihat setelah diisi.</div></div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${greet}, ${esc(u.name.split(' ')[0])}</h1><div class="page-sub">Semua temuan FO masuk Maintenance. Isi nomor SAP di tiket; pantau progres maintenance & shutdown di bawah.</div></div>
       <div class="page-head-actions"><span class="badge b-soft">${icon('clock', 13)} CRO</span></div></div>
-      <div class="grid g-4 kpi-grid logsheet-kpi">${kpi('Belum selesai', k.ticketsOpen || 0, 'var(--open)')}${kpi('Selesai', k.ticketsDone || 0, 'var(--done)')}${kpi('Total tiket', k.ticketsTotal || 0, 'inherit')}${kpi('Shutdown', st.SHUTDOWN || 0, 'var(--shutdown)')}</div>
-      <div class="grid g-4 kpi-grid logsheet-kpi mt-8">${kpi('Open', st.OPEN || 0, 'var(--open)')}${kpi('In Progress', st.IN_PROGRESS || 0, 'var(--progress)')}${kpi('Postponed', st.POSTPONED || 0, 'var(--postponed)')}${kpi('Cancelled', st.CANCELLED || 0, 'inherit')}</div>
-      <div class="glass card"><div class="card-title">Tiket terbaru</div><div class="stack-col mt-12">${recent}</div>
-        <button class="btn btn-gold btn-block mt-12" data-nav="maintenance">${icon('wrench')} Buka Maintenance</button></div>`;
+      <div class="glass card dash-hero">
+        <div class="flex gap-16 items-center wrap justify-between"><div><div style="font-family:var(--font-head);font-weight:800;font-size:22px">${esc(today && U.fmtDate(today))}</div><div class="small muted">Shift ${esc(U.curShiftLabel(shift))} · Kepatuhan inspeksi ${pct}%</div></div>
+        <div><div class="small muted">Tiket belum selesai</div><b class="mono" style="font-size:22px;color:var(--open)">${c.ticketsOpen || 0}</b></div>
+        <div><div class="small muted">Selesai / Total</div><b class="mono" style="font-size:22px">${c.ticketsDone || 0}<span class="muted"> / ${c.ticketsTotal || 0}</span></b></div></div>
+      </div>
+      <div class="grid g-4 kpi-grid">
+        ${kpiCard('Belum selesai', `${c.ticketsOpen || 0} Tiket`, 'Open + In Progress + Shutdown', 'wrench', 'red')}
+        ${kpiCard('Selesai', `${c.ticketsDone || 0} Tiket`, 'Status DONE', 'check', 'green')}
+        ${kpiCard('Open / Proses', `${st.OPEN || 0} · ${st.IN_PROGRESS || 0}`, `Postponed ${st.POSTPONED || 0}`, 'activity', '')}
+        ${kpiCard('Shutdown Queue', `${c.shutdown || 0} Item`, `Rata-rata ${c.avgShutdownProgress || 0}%`, 'power', 'purple')}
+      </div>
+      <div class="grid g-4 kpi-grid logsheet-kpi mt-8">${dashKpiMini('Open', st.OPEN || 0, 'var(--open)')}${dashKpiMini('In Progress', st.IN_PROGRESS || 0, 'var(--progress)')}${dashKpiMini('Done', st.DONE || 0, 'var(--done)')}${dashKpiMini('Cancelled', st.CANCELLED || 0, 'inherit')}</div>
+      <div class="dash-mid">${dashMaintShutdownPanels(s, true)}</div>
+      <div class="glass card"><div class="card-head"><div class="card-title">Tiket terbaru</div><div class="flex gap-8 wrap"><button class="btn btn-soft btn-sm" data-nav="maintenance">Maintenance</button><button class="btn btn-soft btn-sm" data-nav="shutdown">Shutdown</button></div></div>
+        <div class="stack-col mt-12">${recent}</div></div>`;
   };
   App.views.dashboard = async () => {
     if (App.isAdmin()) return App.views.dashboardAdmin();
@@ -450,15 +537,10 @@
       <div class="dash-mid" id="dash-mid">
         <div class="glass card"><div class="card-head"><div class="grow min-w-0"><div class="card-title">Status Area PIC Anda</div><div class="small muted">Lanjutkan draft yang ada, atau buka <b>Mulai Inspeksi</b> untuk scan QR.</div></div><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf', 14)} PDF</button></div>
           <div class="flex gap-12 mt-12" style="flex-direction:column">${areaCards}</div></div>
-        <div class="glass card" style="background:var(--inverse);color:#EAF1FF;border-color:rgba(255,255,255,.12)">
-          <div class="card-head"><b class="grow min-w-0" style="font-family:var(--font-head)">Progres Maintenance</b><span class="small" style="color:#B9C7DB">Grup A / B / C</span></div>
-          <div class="mt-12" style="display:flex;flex-direction:column;gap:12px">
-            ${progLine('In Progress', `${st.IN_PROGRESS || 0} Tiket`, avgProgress(s.recent, 'IN_PROGRESS'), 'p-blue')}
-            ${progLine('Selesai Minggu Ini', `${st.DONE || 0} Tiket`, 100, 'p-green')}
-            ${progLine('Shutdown Queue', `${st.SHUTDOWN || 0} Item`, c.avgShutdownProgress, 'p-purple')}
-          </div>
-          <div class="glass card mt-16" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12)"><div class="small" style="color:#B9C7DB">Laporan Gabungan (9 Hal.)</div><div class="flex items-center justify-between mt-8"><b class="small">FSF + FCF + GH · Format Asli</b><button class="btn btn-gold btn-sm" data-nav="pdf">${icon('download', 14)} Unduh</button></div></div>
-          <div class="small mt-12" style="color:#FFE9A8">Catatan Handover (${shift === 'DAY' ? 'Night Akhir' : 'Day Akhir'}) — nilai referensi tiap parameter tampil di kolom riwayat form.</div>
+        <div style="display:flex;flex-direction:column;gap:12px">
+        ${dashMaintShutdownPanels(s, true)}
+          <div class="glass card" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.12);color:#EAF1FF"><div class="small" style="color:#B9C7DB">Laporan Gabungan (9 Hal.)</div><div class="flex items-center justify-between mt-8"><b class="small">FSF + FCF + GH · Format Asli</b><button class="btn btn-gold btn-sm" data-nav="pdf">${icon('download', 14)} Unduh</button></div></div>
+          <div class="small" style="color:#FFE9A8;padding:0 4px">Catatan Handover (${shift === 'DAY' ? 'Night Akhir' : 'Day Akhir'}) — nilai referensi tiap parameter tampil di kolom riwayat form.</div>
         </div>
       </div>
       <div class="glass card"><div class="card-head"><div class="card-title">Finding & Tiket Maintenance Terbaru</div><button class="btn btn-soft btn-sm" data-nav="maintenance">Lihat Semua</button></div>
