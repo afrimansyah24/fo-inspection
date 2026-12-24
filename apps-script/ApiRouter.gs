@@ -306,6 +306,9 @@ var ApiRouter_ = (function () {
     if (!r) throw new Error('Laporan tidak ditemukan');
     if (r.status === 'SUBMITTED') throw new Error('Laporan sudah submitted dan terkunci');
     if (r.fo_user_id !== cur.user_id && cur.role !== 'SUPERVISOR' && cur.role !== 'ADMIN') throw new Error('Hanya pembuat laporan yang dapat mengedit draft');
+    if (cur.role === 'FO' && typeof Shift_ !== 'undefined') {
+      Shift_.assertFoSession(cur, r.report_date, r.shift);
+    }
     if (p.values) r.values = p.values;
     if (p.notes) r.notes = p.notes;
     if (p.note_bottom !== undefined) r.note_bottom = p.note_bottom;
@@ -392,6 +395,9 @@ var ApiRouter_ = (function () {
     if (!r) throw new Error('Laporan tidak ditemukan');
     if (r.status === 'SUBMITTED') throw new Error('Laporan sudah submitted');
     if (r.fo_user_id !== cur.user_id && cur.role !== 'SUPERVISOR' && cur.role !== 'ADMIN') throw new Error('Hanya pembuat laporan yang dapat submit');
+    if (cur.role === 'FO' && typeof Shift_ !== 'undefined') {
+      Shift_.assertFoSession(cur, r.report_date, r.shift);
+    }
     r.status = 'SUBMITTED'; r.submitted_at = nowIso(); r.updated_at = nowIso(); r.submitted_by = cur.name;
     db.draft_versions[r.report_id] = db.draft_versions[r.report_id] || [];
     db.draft_versions[r.report_id].push({ version: (r.version || 0) + 1, saved_at: r.updated_at, saved_by: cur.name, values: JSON.parse(JSON.stringify(r.values || {})), notes: JSON.parse(JSON.stringify(r.notes || {})), kind: 'SUBMIT' });
@@ -474,6 +480,7 @@ var ApiRouter_ = (function () {
     var list = db.findings.slice();
     if (f.area) list = list.filter(function (x) { return x.area === f.area; });
     if (f.crew) list = list.filter(function (x) { return x.reporter_crew === f.crew; });
+    if (f.report_id) list = list.filter(function (x) { return x.report_id === f.report_id; });
     list.forEach(function (fnd) {
       var t = db.tickets.find(function (t) { return t.ticket_id === fnd.ticket_id; });
       fnd.ticket_status = t ? t.status : null;
@@ -485,18 +492,28 @@ var ApiRouter_ = (function () {
     var r = db.reports.find(function (x) { return x.report_id === p.report_id; });
     if (!r) throw new Error('Laporan tidak ditemukan');
     if (r.status === 'SUBMITTED') throw new Error('Laporan sudah submitted');
+    if (cur.role === 'FO' && typeof Shift_ !== 'undefined') {
+      Shift_.assertFoSession(cur, r.report_date, r.shift);
+    }
     var photos = Photos_.normalizeList(p.photos || [], cur.name);
     var tid = tickNum('MT', db.tickets, 'ticket_id');
     var fid = tickNum('FND', db.findings, 'finding_id');
+    var eqKey = p.equipment_key || '';
+    var eqName = p.equipment_name || '';
+    var paramId = p.param_id || '';
+    var paramLabel = p.param_label || (eqName ? ('Equipment: ' + eqName) : 'Finding');
+    var titleBase = eqName ? (eqName + ' — ') : '';
     var fnd = {
-      finding_id: fid, report_id: r.report_id, area: r.area, param_id: p.param_id, param_label: p.param_label || p.param_id,
-      value_at_finding: p.value_at_finding, description: p.description, severity: p.severity || 'MEDIUM',
+      finding_id: fid, report_id: r.report_id, area: r.area, equipment_key: eqKey, equipment_name: eqName,
+      param_id: paramId, param_label: paramLabel, value_at_finding: p.value_at_finding || '',
+      description: p.description, severity: p.severity || 'MEDIUM',
       reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew,
       found_at: nowIso(), status: 'NEW', ticket_id: tid, photos: photos,
     };
     var ticket = {
-      ticket_id: tid, finding_id: fid, area: r.area, title: p.description || p.param_label,
-      param_label: p.param_label || p.param_id, reporter_name: cur.name, reporter_crew: cur.crew,
+      ticket_id: tid, finding_id: fid, area: r.area, equipment_key: eqKey, equipment_name: eqName,
+      title: titleBase + ((p.description || paramLabel).substring(0, 80)),
+      param_label: eqName || paramLabel, reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew,
       severity: p.severity || 'MEDIUM', report_date: r.report_date, shift: r.shift, inspection_type: r.inspection_type,
       status: 'OPEN', progress: 0, pic_maintenance: '', action_plan: p.action_plan || '', notes: '',
       postpone_reason: '', postpone_until: '', cancel_reason: '', latest_photo_id: photos.length ? photos[photos.length - 1].photo_id : null,
@@ -551,9 +568,32 @@ var ApiRouter_ = (function () {
     return { ticket: t, finding: db.findings.find(function (f) { return f.finding_id === t.finding_id; }) || null };
   };
   handlers['maintenance.update'] = function (db, cur, p) {
-    Auth_.needRole(cur, 'MAINTENANCE');
     var t = db.tickets.find(function (x) { return x.ticket_id === p.ticket_id; });
     if (!t) throw new Error('Tiket tidak ditemukan');
+    var fnd = db.findings.find(function (f) { return f.finding_id === t.finding_id; });
+    var foReporter = cur.role === 'FO' && fnd && fnd.reporter_user_id === cur.user_id;
+    if (foReporter) {
+      var oldFo = t.status;
+      var progFo = p.progress !== undefined ? Number(p.progress) : t.progress;
+      t.progress = Math.max(0, Math.min(100, progFo));
+      if (t.progress >= 100) t.status = 'DONE';
+      else if (t.progress > 0) t.status = 'IN_PROGRESS';
+      else t.status = 'OPEN';
+      if (p.note !== undefined) t.notes = p.note;
+      if (p.action_plan !== undefined) t.action_plan = p.action_plan;
+      var photoIdFo = null;
+      if (p.photo) {
+        var phFo = Photos_.normalize(Object.assign({ photo_id: uid('PH'), uploaded_by: cur.name, uploaded_at: nowIso() }, p.photo), cur.name);
+        t.photos = t.photos || []; t.photos.push(phFo); t.latest_photo_id = phFo.photo_id; photoIdFo = phFo.photo_id;
+        if (fnd) { fnd.photos = t.photos; }
+      }
+      t.updated_at = nowIso(); t.updated_by = cur.name;
+      t.updates = t.updates || [];
+      t.updates.push({ update_id: uid('UPD'), at: nowIso(), by_name: cur.name, old_status: oldFo, new_status: t.status, progress: t.progress, note: p.note || '', photo: photoIdFo, source: 'fo' });
+      Db_.audit('maintenance.update', cur.name, 'ticket', t.ticket_id, 'FO progress');
+      return { ticket: t, shutdown: null };
+    }
+    Auth_.needRole(cur, 'MAINTENANCE');
     var old = t.status; var st = p.status || t.status;
     var prog = p.progress !== undefined ? Number(p.progress) : t.progress;
     if (st === 'DONE') prog = 100; if (st === 'OPEN') prog = 0;

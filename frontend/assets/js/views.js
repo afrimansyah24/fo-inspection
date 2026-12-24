@@ -6,6 +6,17 @@
   // ---------- helpers ----------
   function chipBtn(label, active, attrs) { return `<button class="chip ${active ? 'active' : ''}" ${attrs || ''}>${esc(label)}</button>`; }
   const canEditMaint = () => App.state.user && App.state.user.role === 'MAINTENANCE';
+  const foOwnsTicket = (t) => {
+    const u = App.state.user;
+    return !!(u && u.role === 'FO' && t && String(t.reporter_user_id || '') === String(u.user_id || ''));
+  };
+  function ticketEquipLabel(t) {
+    if (!t) return '—';
+    if (t.equipment_name) return t.equipment_name;
+    const pl = t.param_label || '';
+    if (pl.indexOf('Equipment:') === 0) return pl.slice(10).trim() || pl;
+    return pl || '—';
+  };
   const FO_FILTER_AREA = { key: 'area', label: 'Area kerja', type: 'segment', empty: '', options: [{ v: '', l: 'Semua' }, { v: 'FSF', l: 'FSF' }, { v: 'FCF', l: 'FCF' }, { v: 'GH', l: 'GH' }] };
   const FO_FILTER_CREW = { key: 'crew', label: 'Grup', type: 'segment', empty: '', options: [{ v: '', l: 'Semua' }, { v: 'A', l: 'A' }, { v: 'B', l: 'B' }, { v: 'C', l: 'C' }] };
   const FO_FILTER_STATUS_MAINT = { key: 'status', label: 'Status', type: 'select', empty: '', options: [{ v: '', l: 'Semua status' }, { v: 'OPEN', l: 'Open' }, { v: 'IN_PROGRESS', l: 'In Progress' }, { v: 'DONE', l: 'Done' }, { v: 'POSTPONED', l: 'Postponed' }, { v: 'CANCELLED', l: 'Cancelled' }, { v: 'SHUTDOWN', l: 'Shutdown' }] };
@@ -16,12 +27,12 @@
     const pc = U.progressClass(t.status);
     return `<tr data-act="open-ticket" data-id="${esc(t.ticket_id)}" style="cursor:pointer">
       <td><b class="mono small">${esc(t.ticket_id)}</b><div class="small muted">${esc(U.fmtDateShort(t.report_date))} · ${esc(U.curShiftLabel(t.shift))} ${esc(U.typeLabel(t.inspection_type))}</div></td>
-      <td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(t.param_label)}</div></td>
+      <td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(ticketEquipLabel(t))}</div></td>
       <td class="small">${esc(t.reporter_name)}<div>${U.crewBadge(t.reporter_crew)}</div></td>
       <td>${photoThumb(t.latest_photo_id, t.photos)}</td>
       <td>${U.statusBadge(t.status)}${t.severity ? ` ${U.sevBadge(t.severity)}` : ''}</td>
       <td class="col-progress">${U.progressRow(t.progress || 0, pc)}</td>
-      <td><button class="btn btn-gold btn-sm">Detail</button></td></tr>`;
+      <td><button class="btn btn-gold btn-sm">${foOwnsTicket(t) ? 'Progress' : 'Detail'}</button></td></tr>`;
   }
   function photoThumb(id, photos) {
     const p = (photos || []).find((x) => x.photo_id === id) || (photos || [])[photos.length - 1];
@@ -54,7 +65,7 @@
       </tr>`).join('');
     const my = data.reports.filter((r) => r.mine && r.status !== 'SUBMITTED');
     return `<div class="page-head">
-        <div class="grow min-w-0"><h1 class="page-title">Laporan &amp; Draft</h1><div class="page-sub">Riwayat laporan inspeksi dan draft yang bisa dilanjutkan — draft tidak hilang setelah logout.</div></div>
+        <div class="grow min-w-0"><h1 class="page-title">Laporan &amp; Draft</h1><div class="page-sub">Draft dan riwayat pengisian logsheet tersimpan di server per akun — tetap ada setelah logout (login ulang untuk melanjutkan).</div></div>
         <div class="page-head-actions"><button class="btn btn-gold" data-nav="start">${icon('plus')} Mulai Inspeksi</button></div></div>
       ${my.length ? `<div class="glass card"><div class="card-title">Draft yang belum selesai (${my.length})</div><div class="grid g-2 mt-12">${my.map((r) => `<div class="area-card active" style="cursor:default"><span class="area-ico">${esc(r.area)}</span><div class="grow"><b class="small">${esc(r.area)} · ${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</b><div class="small muted">${esc(U.fmtDate(r.report_date))} · ${esc(r.fo_name)} · ${esc(U.fmtDateTime(r.updated_at))}</div></div><button class="btn btn-gold btn-sm" data-act="open-report" data-id="${esc(r.report_id)}">Lanjutkan Draft</button></div>`).join('')}</div></div>` : ''}
       <div class="glass card">
@@ -115,15 +126,15 @@
     const list = data.findings || [];
     const rows = list.map((f) => `<tr>
       <td><b class="mono small">${esc(f.ticket_id)}</b><div class="small muted">${esc(U.fmtDateTime(f.found_at))}</div></td>
-      <td><b class="small">${esc(f.description)}</b><div class="small muted mono">${esc(f.param_label)}</div></td>
+      <td><b class="small">${esc(f.description)}</b><div class="small muted mono">${esc(f.equipment_name || ticketEquipLabel(f))}</div></td>
       <td>${areaChip(f.area)}<div class="small mt-8">${esc(f.reporter_name)} ${U.crewBadge(f.reporter_crew)}</div></td>
       <td>${U.sevBadge(f.severity)}</td>
       <td>${photoThumb((f.photos[f.photos.length - 1] || {}).photo_id, f.photos)}</td>
       <td>${f.ticket_status ? U.statusBadge(f.ticket_status) : U.statusBadge('NEW')}<div class="mt-8 col-progress">${U.progressRow(f.ticket_progress || 0, U.progressClass(f.ticket_status))}</div></td>
       <td><button class="btn btn-soft btn-sm" data-act="open-ticket" data-id="${esc(f.ticket_id)}">Detail</button></td></tr>`).join('');
-    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Finding</h1><div class="page-sub">Semua temuan lintas grup A / B / C — status, progress, dan foto terakhir dari Maintenance (read-only untuk FO).</div></div></div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Finding</h1><div class="page-sub">Temuan per equipment lintas grup A / B / C. FO dapat mengubah progress tiket hasil temuan sendiri; perubahan lain oleh Maintenance.</div></div></div>
       <div class="glass card"><div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(FF_ID, ff, FF_FIELDS)}</div>
-        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Parameter</th><th>Area / Pelapor</th><th>Severitas</th><th>Foto</th><th>Status &amp; Progress</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty">Belum ada finding.</div></td></tr>'}</tbody></table></div></div>`;
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Equipment</th><th>Area / Pelapor</th><th>Severitas</th><th>Foto</th><th>Status &amp; Progress</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty">Belum ada finding.</div></td></tr>'}</tbody></table></div></div>`;
   };
   App.afterRender.findings = () => {
     U.registerFilterPanel(FF_ID, ff, FF_FIELDS, () => App.render());
@@ -203,7 +214,7 @@
         <b class="small" style="display:block;margin-top:6px;font-family:var(--font-head)">${esc(sh.title)}</b>
         <div class="small muted">${areaChip(sh.area)} Target: ${esc(U.fmtDate(sh.target_date))} · ${esc(sh.shutdown_window || '—')} · PIC: ${esc(sh.pic_maintenance || '—')}</div>
         <div class="mt-8">${U.progressRow(sh.progress, U.progressClass(sh.status))}</div></div>`).join('');
-    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance &amp; Shutdown</h1><div class="page-sub">Tiket finding lintas grup — FO lihat semua; update hanya oleh Maintenance.</div></div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance &amp; Shutdown</h1><div class="page-sub">Tiket temuan per equipment — FO dapat mengubah progress tiket sendiri; Maintenance mengelola semua tiket.</div></div>
         ${canEditMaint() ? `<div class="page-head-actions"><div class="seg seg-full"><button class="${!shTab ? 'active' : ''}" data-tab="tiket">Semua Tiket (${all.length})</button><button class="${shTab ? 'active' : ''}" data-tab="shutdown">Antrean Shutdown (${sItems.length})</button></div></div>` : ''}</div>
       <div class="grid g-4 kpi-grid logsheet-kpi">
         ${kpiMini('Open', cnt.OPEN, 'red')}${kpiMini('In Progress', cnt.IN_PROGRESS, 'blue')}${kpiMini('Done', cnt.DONE, 'green')}${kpiMini('Postponed', cnt.POSTPONED, 'amber')}${kpiMini('Cancelled', cnt.CANCELLED, '')}${kpiMini('Shutdown', cnt.SHUTDOWN, 'purple')}
@@ -211,7 +222,7 @@
       ${shTab ? `<div class="glass card"><div class="card-title">Antrean Shutdown (${sItems.length} item)</div><div class="grid g-3 mt-12">${shCards || '<div class="empty">Belum ada item shutdown.</div>'}</div></div>` : `
       <div class="glass card">
         <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, MF_FIELDS)}</div>
-        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Parameter</th><th>Pelapor (Grup)</th><th>Foto Terakhir</th><th>Status</th><th>Progress</th><th>Aksi</th></tr></thead><tbody>${list.map((t) => ticketRow(t)).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada tiket sesuai filter.</div></td></tr>'}</tbody></table></div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Equipment</th><th>Pelapor (Grup)</th><th>Foto Terakhir</th><th>Status</th><th>Progress</th><th>Aksi</th></tr></thead><tbody>${list.map((t) => ticketRow(t)).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada tiket sesuai filter.</div></td></tr>'}</tbody></table></div>
       </div>`}`;
   };
   function kpiMini(label, val, cls) { return `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${cls === 'red' ? 'var(--open)' : cls === 'green' ? 'var(--done)' : cls === 'blue' ? 'var(--progress)' : cls === 'purple' ? 'var(--shutdown)' : cls === 'amber' ? 'var(--postponed)' : 'inherit'}">${val}</div></div>`; }
@@ -229,23 +240,30 @@
   // ---------- ticket detail ----------
   App.views.ticket = async (id) => {
     let data; try { data = await Api.maintenance.get(id); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
-    const t = data.ticket; const f = data.finding; const isMaint = canEditMaint();
+    const t = data.ticket; const f = data.finding; const isMaint = canEditMaint(); const isFoOwner = foOwnsTicket(t);
     const updates = (t.updates || []).map((u) => `<div class="tl-item"><span class="tl-dot"></span><div class="tl-body"><div class="flex justify-between wrap"><b>${esc(u.old_status)} → ${esc(u.new_status)} ${u.progress !== undefined ? '· ' + u.progress + '%' : ''}</b><small>${esc(U.fmtDateTime(u.at))}</small></div><small>oleh ${esc(u.by_name)}${u.source ? ' · ' + esc(u.source) : ''}</small>${u.note ? `<div class="small mt-8">${esc(u.note)}</div>` : ''}${u.photo ? `<div class="mt-8">${photoThumb(u.photo, t.photos)}</div>` : ''}</div></div>`).join('');
     const photos = (t.photos || []).map((ph, i) => `<div class="photo-tile ${ph.photo_id === t.latest_photo_id ? 'latest' : ''}" data-photo-preview="${esc(U.photoUrl(ph))}"><img src="${esc(U.photoUrl(ph))}" alt="foto"></div>`).join('');
     const statusOpts = ['OPEN', 'IN_PROGRESS', 'DONE', 'POSTPONED', 'CANCELLED', 'SHUTDOWN'];
-    const form = isMaint ? `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('wrench', 15)} Update Tiket</div>
+    const foForm = `<div class="glass card" style="background:var(--surface-2);box-shadow:none" data-fo-ticket="1"><div class="card-title">${icon('activity', 15)} Update Progress (FO)</div>
+        <div class="small muted">Tiket dari temuan Anda — ubah progress, catatan, dan foto opsional.</div>
+        <div class="field mt-12"><label>Progress: <b class="mono" id="tk-pct">${t.progress || 0}%</b></label><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" id="tk-range" class="w-full" style="width:100%;accent-color:var(--gold-deep)"></div>
+        <div class="field"><label>Catatan / tindak lanjut</label><input class="input" id="tk-note" value="${esc(t.action_plan || '')}" placeholder="Contoh: sudah dilaporkan ke crew, menunggu spare part"></div>
+        <div class="field"><label>Foto update (opsional)</label><div class="flex gap-8 flex-wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Kamera<input type="file" id="tk-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Galeri<input type="file" id="tk-file2" accept="image/*" hidden></label></div><div id="tk-newphoto" class="photo-grid mt-8"></div></div>
+        <button class="btn btn-gold btn-block mt-12" id="tk-save" data-ticket-id="${esc(t.ticket_id)}">${icon('check')} Simpan Progress</button></div>`;
+    const maintForm = `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('wrench', 15)} Update Tiket</div>
         <div class="field"><label>Status</label><div class="seg" id="tk-status">${statusOpts.map((s) => `<button type="button" class="${t.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
         <div class="field"><label>Progress: <b class="mono" id="tk-pct">${t.progress || 0}%</b></label><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" id="tk-range" class="w-full" style="width:100%;accent-color:var(--gold-deep)"></div>
         <div class="grid g-2" style="gap:10px"><div class="field"><label>PIC Maintenance</label><input class="input" id="tk-pic" value="${esc(t.pic_maintenance || '')}"></div><div class="field"><label>Tindak lanjut / catatan</label><input class="input" id="tk-note" placeholder="Contoh: bearing diganti, uji getaran OK"></div></div>
         <div id="tk-condition">${condFields(t)}</div>
         <div class="field"><label>Upload Foto Update (mengganti foto terakhir; riwayat tetap)</label><div class="flex gap-8 flex-wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="tk-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="tk-file2" accept="image/*" hidden></label></div><div id="tk-newphoto" class="photo-grid mt-8"></div></div>
-        <button class="btn btn-gold btn-block mt-12" id="tk-save">${icon('check')} Simpan Update</button></div>` :
-      `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('shield', 15)} Akses Read-only</div><div class="small muted mt-8">Hanya tim Maintenance yang dapat memperbarui status, progress, dan foto. Status & progress tampil otomatis di sini untuk semua grup A / B / C.</div></div>`;
+        <button class="btn btn-gold btn-block mt-12" id="tk-save" data-ticket-id="${esc(t.ticket_id)}">${icon('check')} Simpan Update</button></div>`;
+    const form = isMaint ? maintForm : (isFoOwner ? foForm :
+      `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('shield', 15)} Akses Read-only</div><div class="small muted mt-8">Hanya tim Maintenance atau FO pelapor yang dapat memperbarui tiket ini.</div></div>`);
     return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title page-title-sm">${esc(t.ticket_id)} <span class="small muted" style="font-family:var(--font-body)">${esc(t.finding_id)}</span></h1><div class="page-sub">${esc(t.title)}</div></div><div class="page-head-actions"><button class="btn btn-ghost" data-nav="maintenance">${icon('chevron')} Kembali</button></div></div>
       <div class="split-2">
         <div class="stack-col">
           <div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div class="flex gap-8">${areaChip(t.area)}${U.statusBadge(t.status)}${U.sevBadge(t.severity)}</div><span class="small muted">Dibuat ${esc(U.fmtDateTime(t.created_at))}</span></div>
-            <div class="card-title mt-12">${esc(t.title)}</div><div class="small muted mono">${esc(t.param_label)}</div>
+            <div class="card-title mt-12">${esc(t.title)}</div><div class="small muted mono">${esc(ticketEquipLabel(t))}</div>
             <div class="grid g-2 mt-12"><div><div class="small muted">Pelapor</div><b class="small">${esc(t.reporter_name)}</b> ${U.crewBadge(t.reporter_crew)}</div><div><div class="small muted">Slot inspeksi</div><b class="small">${esc(U.fmtDate(t.report_date))} · ${esc(U.curShiftLabel(t.shift))} ${esc(U.typeLabel(t.inspection_type))}</b></div></div>
             ${t.action_plan ? `<div class="mt-12"><div class="small muted">Tindak lanjut</div><div class="small">${esc(t.action_plan)}</div></div>` : ''}
             <div class="mt-12"><div class="flex justify-between small"><span class="muted">Progress</span><b class="mono">${t.progress || 0}%</b></div><div class="mt-8">${U.progress(t.progress || 0, U.progressClass(t.status))}</div></div>
@@ -274,12 +292,20 @@
     const onFile = async (e) => { const file = e.target.files[0]; if (!file) return; try { const url = await U.compressImage(file, 1400, 0.8); newPhoto.value = { url, caption: file.name }; $('#tk-newphoto').innerHTML = `<div class="photo-tile latest"><img src="${url}" alt="foto baru"></div>`; } catch (ex) { U.toast(ex.message, 'err'); } };
     const f1 = $('#tk-file'), f2 = $('#tk-file2'); if (f1) f1.onchange = onFile; if (f2) f2.onchange = onFile;
     const save = $('#tk-save'); if (save) save.onclick = async () => {
-      const data = await Api.maintenance.get($('#tk-range').closest('[data-ticket-id]')?.dataset.ticketId || App.parseHash().sub);
-      const t = data.ticket; const sel = $$('#tk-status button').find((b) => b.classList.contains('active'));
-      const p = { ticket_id: t.ticket_id, status: status.v || sel.dataset.v, progress: Number($('#tk-range').value), pic_maintenance: $('#tk-pic').value, note: $('#tk-note').value, action_plan: $('#tk-note').value, postpone_reason: $('#tk-postponed-reason').value, postpone_until: $('#tk-postponed-until').value, cancel_reason: $('#tk-cancel-reason').value };
-      if (p.status === 'SHUTDOWN') { p.target_date = $('#tk-shutdown-date').value; p.shutdown_window = ''; }
+      const ticketId = save.dataset.ticketId || App.parseHash().sub;
+      const data = await Api.maintenance.get(ticketId);
+      const t = data.ticket;
+      const foOnly = !!$('[data-fo-ticket]');
+      let p;
+      if (foOnly) {
+        p = { ticket_id: t.ticket_id, progress: Number($('#tk-range').value), note: ($('#tk-note') && $('#tk-note').value) || '', action_plan: ($('#tk-note') && $('#tk-note').value) || '' };
+      } else {
+        const sel = $$('#tk-status button').find((b) => b.classList.contains('active'));
+        p = { ticket_id: t.ticket_id, status: status.v || (sel && sel.dataset.v), progress: Number($('#tk-range').value), pic_maintenance: ($('#tk-pic') && $('#tk-pic').value) || '', note: ($('#tk-note') && $('#tk-note').value) || '', action_plan: ($('#tk-note') && $('#tk-note').value) || '', postpone_reason: ($('#tk-postponed-reason') && $('#tk-postponed-reason').value) || '', postpone_until: ($('#tk-postponed-until') && $('#tk-postponed-until').value) || '', cancel_reason: ($('#tk-cancel-reason') && $('#tk-cancel-reason').value) || '' };
+        if (p.status === 'SHUTDOWN') { p.target_date = ($('#tk-shutdown-date') && $('#tk-shutdown-date').value) || ''; p.shutdown_window = ''; }
+      }
       if (newPhoto.value) p.photo = newPhoto.value;
-      try { await Api.maintenance.update(p); U.toast('Tiket diupdate', 'ok'); App.state.summary = await Api.dashboard.summary().catch(() => null); App.render(); } catch (e) { U.toast(e.message, 'err'); }
+      try { await Api.maintenance.update(p); U.toast(foOnly ? 'Progress disimpan' : 'Tiket diupdate', 'ok'); App.state.summary = await Api.dashboard.summary().catch(() => null); App.render(); } catch (e) { U.toast(e.message, 'err'); }
     };
     const shLink = $('[data-act="open-shutdown-by-ticket"]'); if (shLink) shLink.onclick = async () => { const s = await Api.shutdown.list({}); const it = (s.items || []).find((x) => x.ticket_id === shLink.dataset.id); if (it) App.go('#/shutdown/' + it.shutdown_id); else U.toast('Item shutdown belum ada', 'err'); };
   };
@@ -449,7 +475,9 @@
         <div class="field"><label>Password lama</label><input class="input" type="password" id="pw-old"></div>
         <div class="field"><label>Password baru</label><input class="input" type="password" id="pw-new"></div>
         <div class="field"><label>Ulangi password baru</label><input class="input" type="password" id="pw-new2"></div>
-        <button class="btn btn-gold mt-16" id="pw-save">${icon('check')} Simpan Password</button></div>`;
+        <button class="btn btn-gold mt-16" id="pw-save">${icon('check')} Simpan Password</button>
+        <div class="divider"></div>
+        <button type="button" class="btn btn-ghost w-full" data-act="logout">${icon('logout')} Keluar dari Akun</button></div>`;
     } else if (settingsTab === 'users') {
       body = await accountsBody();
     } else {

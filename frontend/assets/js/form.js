@@ -25,12 +25,23 @@
     const k = keyOf(leaf, type); report.values = report.values || {};
     if (v === '' || v === undefined || v === null) delete report.values[k]; else report.values[k] = v;
   }
-  function localKey(id) { return 'fo_form_scratch_v1_' + id; }
+  function scratchUid() {
+    const u = App.state && App.state.user;
+    return u && u.user_id ? String(u.user_id) : 'anon';
+  }
+  function localKey(id) { return 'fo_form_scratch_v1_' + scratchUid() + '_' + id; }
+  function legacyScratchKey(id) { return 'fo_form_scratch_v1_' + id; }
   function saveScratch(report) {
     try { localStorage.setItem(localKey(report.report_id), JSON.stringify({ values: report.values, notes: report.notes, note_bottom: report.note_bottom, at: Date.now() })); } catch (e) {}
   }
   function clearScratch(id) { try { localStorage.removeItem(localKey(id)); } catch (e) {} }
-  function loadScratch(id) { try { const raw = localStorage.getItem(localKey(id)); return raw ? JSON.parse(raw) : null; } catch (e) { return null; } }
+  function loadScratch(id) {
+    try {
+      let raw = localStorage.getItem(localKey(id));
+      if (!raw) raw = localStorage.getItem(legacyScratchKey(id));
+      return raw ? JSON.parse(raw) : null;
+    } catch (e) { return null; }
+  }
 
   function histValue(prev, leaf, type) {
     // prev = { values: { "leafId|AKHIR": v, "leafId|AWAL": v } }
@@ -44,6 +55,35 @@
     return report.shift === 'DAY' ? 'Day Awal' : 'Night Awal';
   }
 
+  function equipmentKey(g) {
+    const sec = g.section != null ? String(g.section) : '';
+    const no = g.no != null ? String(g.no) : '';
+    const eq = (g.equipment || 'general').trim();
+    return sec + '|' + no + '|' + eq;
+  }
+  function equipmentMeta(g) {
+    const eq = g.equipment || 'General';
+    const eqName = eq.replace(/\s*\(([^)]+)\)\s*$/, '').trim() || eq;
+    const eqTag = (eq.match(/\(([^)]+)\)\s*$/) || [])[1] || '';
+    return { key: equipmentKey(g), name: eqName, tag: eqTag, label: eq };
+  }
+  function findingsForEq(eqKey) {
+    return (State.findings || []).filter((f) => String(f.equipment_key || '') === String(eqKey));
+  }
+  function groupByEqKey(ctx, eqKey) {
+    if (!ctx || !ctx.tpl) return null;
+    for (const g of ctx.tpl.groups) if (equipmentKey(g) === eqKey) return g;
+    return null;
+  }
+  function equipmentFindingBar(meta, canEdit) {
+    const n = findingsForEq(meta.key).length;
+    const btn = canEdit
+      ? `<button type="button" class="btn btn-soft btn-sm finding-btn ${n ? 'has' : ''}" data-eq-find="${esc(meta.key)}">${icon('plus', 14)} ${n ? 'Kelola Finding (' + n + ')' : 'Tambah Finding'}</button>`
+      : (n ? `<button type="button" class="btn btn-ghost btn-sm" data-eq-find="${esc(meta.key)}">Lihat ${n} finding</button>` : '<span class="small muted">—</span>');
+    return `<div class="eq-find-bar flex justify-between items-center wrap gap-8">${btn}</div>`;
+  }
+
+
   // ---------- view ----------
   App.views.form = async (params) => {
     const id = params.id; if (!id) return '<div class="glass card">Parameter laporan tidak lengkap.</div>';
@@ -53,7 +93,9 @@
     if (!tpl) return '<div class="glass card">Template logsheet tidak ditemukan. Hubungi admin.</div>';
     const u = App.state.user;
     const locked = report.status === 'SUBMITTED';
-    const canEdit = !locked && (report.mine || u.role === 'SUPERVISOR' || u.role === 'ADMIN');
+    await U.syncShiftContext();
+    const shiftBlocked = u.role === 'FO' && !locked && !U.foMayEditReport(report, u);
+    const canEdit = !locked && (report.mine || u.role === 'SUPERVISOR' || u.role === 'ADMIN') && !shiftBlocked;
 
     // merge offline scratch if newer than server
     const scratch = loadScratch(id);
@@ -72,6 +114,11 @@
     const sectionPills = secs.map((s) => `<button class="sec-pill" data-sec="${esc(s.no)}">${esc(s.no)}. ${esc(s.code)}</button>`).join('');
     const title = `${esc(U.fmtDate(report.report_date))} · ${esc(U.curShiftLabel(report.shift))} · ${esc(U.typeLabel(report.inspection_type))}`;
     App.state.title = report.equipment_name ? report.equipment_name : `Inspeksi ${report.area}`;
+    let shiftWarnHtml = '';
+    if (shiftBlocked) {
+      const live = U.liveShiftRef();
+      shiftWarnHtml = `<div class="demo-hint mt-8" style="background:rgba(211,47,47,.08);border-color:rgba(211,47,47,.25)"><b>Shift tidak aktif (WITA).</b> Laporan ini untuk ${esc(U.curShiftLabel(report.shift))} · ${esc(U.fmtDate(report.report_date))}. Saat ini ${esc(U.curShiftLabel(live.shift))} · ${esc(U.fmtDate(live.workDate))} (${esc(live.hours)}). Pengisian diblokir — tunggu shift yang sesuai atau hubungi supervisor.</div>`;
+    }
 
     return `<div class="glass card" style="padding:14px 16px">
         <div class="flex justify-between items-center gap-12 wrap">
@@ -84,6 +131,7 @@
         </div>
         <div id="auto-bar" class="mt-8" style="display:none"></div>
       </div>
+      ${shiftWarnHtml}
       <div class="form-head">
         <div><div class="fh-k">Area &amp; Form</div><div class="fh-v">${esc(reportAreaLabel(report))}</div></div>
         <div><div class="fh-k">Shift &amp; Tanggal</div><div class="fh-v">${esc(U.curShiftLabel(report.shift))} · ${esc(U.fmtPdfDate(report.report_date))}</div></div>
@@ -126,7 +174,6 @@
     const v = valOf(report, leaf, type) || '';
     const hv = histValue(ref, leaf, type); const hHas = hv !== undefined && hv !== '';
     const hlabel = histLabel(type, ref && ref.ref, report);
-    const found = (report.findings || []).includes(leaf.id) || (State.findingsByLeaf && State.findingsByLeaf[leaf.id + '.' + (type === 'AWAL' ? 'start' : 'end')]);
     if (leaf.inputType === 'static') return '';
     if (leaf.inputType === 'checkbox') {
       return ''; // rendered by the row-level cell renderer (so only existing boxes show)
@@ -139,10 +186,6 @@
       return `<select class="val-input choice" ${editable ? '' : 'disabled'} data-leaf="${esc(leaf.id)}" data-type="${type}"><option value="">—</option>${opts.map((o) => `<option value="${esc(o)}" ${String(v) === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>` + (hHas ? `<button class="hist-badge" data-hist="${esc(leaf.id)}"><b>${esc(hlabel)}: ${esc(hv)}</b></button>` : '');
     }
     return `<input class="val-input" value="${esc(v)}" ${editable ? '' : 'readonly'} data-leaf="${esc(leaf.id)}" data-type="${type}" placeholder="Tulis…">` + (hHas ? `<button class="hist-badge" data-hist="${esc(leaf.id)}"><b>${esc(hlabel)}: ${esc(hv)}</b></button>` : '');
-  }
-  function findingBtn(leaf, report) {
-    const has = (report.findings || []).includes(leaf.id);
-    return `<button class="finding-btn ${has ? 'has' : ''}" data-find="${esc(leaf.id)}" title="Catat finding untuk parameter ini">📎${has ? ' Finding' : ' Finding'}</button>`;
   }
   function renderTable(ctx, counts) {
     const { report, tpl, ref, canEdit } = ctx; const type = report.inspection_type;
@@ -172,7 +215,9 @@
       const leaves = U.leavesOfGroup(g).filter((l) => l.inputType !== 'static');
       if (activeFilter === 'empty' && !leaves.some((l) => !U.isValueFilled(l, valOf(report, l, type)))) continue;
       if (activeFilter === 'filled' && !leaves.some((l) => U.isValueFilled(l, valOf(report, l, type)))) continue;
+      const _eqMeta = equipmentMeta(g);
       html += `<tr class="grp-row"><td class="c-no">${esc(g.no || '')}</td><td colspan="2"><b>${esc(g.equipment || 'General')}</b></td><td colspan="2" class="small muted">${esc(leaves.length)} parameter</td><td colspan="3"></td></tr>`;
+      html += `<tr class="eq-find-row"><td colspan="8">${equipmentFindingBar(_eqMeta, canEdit)}</td></tr>`;
       for (const leaf of leaves) {
         const isBlock = !!leaf.parent;
         const editable = canEdit && U.leafEditable(leaf, type);
@@ -191,7 +236,7 @@
           <td class="c-val">${cellFor(leaf, 'AWAL')}</td>
           <td class="c-val">${cellFor(leaf, 'AKHIR')}</td>
           <td class="c-unit">${esc(leaf.unit || '')}</td>
-          <td class="c-note">${noteHtml}<div class="mt-8">${findingBtn(leaf, report)}</div></td>
+          <td class="c-note">${noteHtml}</td>
         </tr>`;
       }
     }
@@ -216,6 +261,8 @@
       }
       if (!secOpen) continue;
       const leaves = U.leavesOfGroup(g).filter((l) => l.inputType !== 'static');
+      const _eqM = equipmentMeta(g);
+      html += `<div class="eq-find-bar" style="margin:8px 0">${equipmentFindingBar(_eqM, canEdit)}</div>`;
       if (activeFilter === 'empty' && !leaves.some((l) => !U.isValueFilled(l, valOf(report, l, type)))) continue;
       for (const leaf of leaves) {
         const isBlock = !!leaf.parent;
@@ -245,7 +292,7 @@
           <div class="pc-inputs" style="grid-template-columns:${leaf.inputType === 'checkbox' ? '1fr' : '1fr'}">
             <div><label>${leaf.inputType === 'checkbox' ? 'Tandai' : esc(U.typeLabel(type)) + (leaf.unit ? ' (' + esc(leaf.unit) + ')' : '')}</label>${inputArea}</div>
           </div>
-          <div class="pc-foot"><button class="hist" data-hist="${esc(leaf.id)}">${hHas ? `${icon('history', 12)} ${esc(hlabel)}: ${esc(hv)}` : `${icon('history', 12)} Riwayat`}</button>${findingBtn(leaf, report)}</div>
+          <div class="pc-foot"><button class="hist" data-hist="${esc(leaf.id)}">${hHas ? `${icon('history', 12)} ${esc(hlabel)}: ${esc(hv)}` : `${icon('history', 12)} Riwayat`}</button></div>
         </div>`;
       }
     }
@@ -303,6 +350,8 @@
       ctx.saving = true; setAuto('saving');
       try {
         const nb = $('#note-bottom'); if (nb) report.note_bottom = nb.value;
+        const u = App.state.user;
+        if (u && u.role === 'FO') await U.assertFoShiftLive(report.report_date, report.shift);
         await Api.reports.saveDraft({ report_id: report.report_id, values: report.values, notes: report.notes, note_bottom: report.note_bottom, last_section: report.last_section });
         ctx.dirty = false; clearScratch(report.report_id); setAuto('ok', `Autosave ${U.fmtTime(U.nowIso())}`);
         if (!silent) U.toast('Draft tersimpan', 'ok');
@@ -339,8 +388,9 @@
         });
       });
       $$('[data-hist]').forEach((b) => { if (b._bound) return; b._bound = true; b.onclick = () => openHistory(b.dataset.hist); });
-      $$('[data-find]').forEach((b) => { if (b._bound) return; b._bound = true; b.onclick = () => openFinding(b.dataset.find); });
+      bindEqFindings();
       $$('[data-sec-toggle]').forEach((b) => { if (b._bound) return; b._bound = true; b.onclick = () => { const no = b.dataset.secToggle; ctx.expanded[no] = !ctx.expanded[no]; cards.innerHTML = renderCards(State.current, computeCounts(report, tpl)); bindInputs(); }; });
+      window.__formRebindInputs = bindInputs;
     }
     bindInputs();
     // note bottom
@@ -361,6 +411,8 @@
       const msg = c.filled < c.total ? `Masih ada ${c.total - c.filled} parameter yang belum diisi. Tetap submit ${U.typeLabel(report.inspection_type)}?` : `Submit laporan ${report.area} · ${U.typeLabel(report.inspection_type)} sekarang? Setelah submit, laporan terkunci.`;
       if (!confirm(msg)) return;
       try {
+        const u = App.state.user;
+        if (u && u.role === 'FO') await U.assertFoShiftLive(report.report_date, report.shift);
         const data = await Api.reports.saveDraft({ report_id: report.report_id, values: report.values, notes: report.notes, note_bottom: report.note_bottom, last_section: report.last_section });
         const res = await Api.reports.submit({ report_id: report.report_id });
         clearScratch(report.report_id); U.toast('Laporan berhasil di-submit', 'ok');
@@ -370,6 +422,7 @@
     }
     // auto-save when leaving
     window.onbeforeunload = () => { if (ctx.dirty && ctx.canEdit) { saveScratch(report); saveDraft(true); } };
+    (async () => { await reloadFindings(); rerenderFormGrid(); })();
   };
 
   // ---------- history drawer ----------
@@ -390,7 +443,7 @@
     bindOverlayClose(sheet);
   }
   function overlaySheet(html) {
-    const root = $('#overlay-root'); root.innerHTML = `<div class="scrim open" data-close="1"></div><div class="sheet open" role="dialog" aria-modal="true"><div class="sheet-handle"></div>${html}</div>`;
+    const root = $('#overlay-root'); root.innerHTML = `<div class="scrim open" data-close="backdrop"></div><div class="sheet open" role="dialog" aria-modal="true"><div class="sheet-handle"></div>${html}</div>`;
     return root;
   }
   function overlayModal(html, cb) {
@@ -400,81 +453,184 @@
   }
   function bindOverlayClose(root, cb) {
     const closeNow = () => { root.innerHTML = ''; if (cb) cb(); };
-    root.addEventListener('click', (ev) => { if (ev.target.closest('[data-close]')) closeNow(); });
+    root.addEventListener('click', (ev) => {
+      if (ev.target.closest('[data-close="1"], [data-close="true"]')) { closeNow(); return; }
+      const back = ev.target.closest('.modal-back[data-close], .scrim[data-close]');
+      if (back && ev.target === back) closeNow();
+    });
     document.addEventListener('keydown', function escClose(e) { if (e.key === 'Escape') { closeNow(); document.removeEventListener('keydown', escClose); } });
   }
   window.Registry = { overlaySheet, overlayModal, bindOverlayClose };
 
-  // ---------- finding modal ----------
-  function openFinding(leafId) {
-    const ctx = State.current; if (!ctx) return; const { report, tpl, canEdit } = ctx;
-    if (!canEdit) { U.toast('Laporan terkunci — finding tidak dapat diubah', 'err'); return; }
-    const p = U.paramIndex(report)[leafId]; if (!p) return; const leaf = p.leaf;
-    const existing = (State.findings || []).find((f) => f.finding_id && f._leafId === leafId) || (State.findings || []).find((f) => f.param_id === leafId && f.ticket_id);
-    const curVal = valOf(report, leaf, report.inspection_type) || '';
-    const f = existing || { description: '', severity: 'MEDIUM', photos: [] };
-    const photos = (f.photos || []).map((ph) => photoTile(ph)).join('');
-    const root = overlayModal(`
-      <div class="flex justify-between items-start gap-12"><div><div class="card-title">${icon('search', 15)} Catat Finding</div><div class="small muted">${esc(U.leafFullLabel(leaf))}</div></div><button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
-      <div class="glass card mt-12" style="padding:10px 12px;background:var(--surface-2);box-shadow:none"><div class="small muted">Nilai saat ini (${esc(U.typeLabel(report.inspection_type))})</div><b class="mono">${esc(curVal === '' ? '—' : curVal)} ${esc(leaf.unit || '')}</b></div>
-      <div class="field"><label>Deskripsi temuan untuk Maintenance</label><textarea class="input" id="fnd-desc" rows="3" placeholder="Contoh: vibrasi tinggi motor, seal bocor, pressure rendah…">${esc(f.description || '')}</textarea></div>
-      <div class="field"><label>Severitas</label><div class="seg" id="fnd-sev">${['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((s) => `<button type="button" class="${ (f.severity || 'MEDIUM') === s ? 'active' : ''}" data-sev="${s}">${s === 'LOW' ? 'Low' : s === 'MEDIUM' ? 'Medium' : s === 'HIGH' ? 'High' : 'Critical'}</button>`).join('')}</div></div>
-      <div class="field"><label>Foto (opsional, maks 5)</label>
-        <div class="flex gap-8 wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="fnd-file" accept="image/*" capture="environment" multiple hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="fnd-file2" accept="image/*" multiple hidden></label></div>
-        <div class="photo-grid mt-8" id="fnd-photos">${photos}</div></div>
-      <div class="flex gap-8 mt-16">${existing ? `<button class="btn btn-danger" id="fnd-del">${icon('trash')} Hapus Finding</button>` : ''}<button class="btn btn-gold grow" id="fnd-save">${icon('check')} Simpan Finding${existing ? '' : ' & Buat Tiket'}</button></div>`);
-    State.findingDraft = { leafId, severity: f.severity || 'MEDIUM', photos: (f.photos || []).slice(), finding: existing || null, description: f.description || '' };
-    $$('#fnd-sev button').forEach((b) => b.onclick = () => { $$('#fnd-sev button').forEach((x) => x.classList.remove('active')); b.classList.add('active'); State.findingDraft.severity = b.dataset.sev; });
-    const addPhotos = async (files) => {
-      for (const file of Array.from(files).slice(0, 5 - State.findingDraft.photos.length)) {
-        try { const dataUrl = await U.compressImage(file, 1400, 0.8); State.findingDraft.photos.push({ photo_id: U.uid('PH'), url: dataUrl, caption: file.name || '', local: true, uploaded_at: new Date().toISOString() }); } catch (e) { U.toast(e.message, 'err'); }
-      }
-      $('#fnd-photos').innerHTML = State.findingDraft.photos.map((ph, i) => photoTile(ph, i)).join('');
-      bindPhotoRemove(root, 'fnd-photos', () => State.findingDraft.photos, () => { $('#fnd-photos').innerHTML = State.findingDraft.photos.map((ph, i) => photoTile(ph, i)).join(''); });
-    };
-    $('#fnd-file').onchange = (e) => addPhotos(e.target.files); $('#fnd-file2').onchange = (e) => addPhotos(e.target.files);
-    $('#fnd-desc').oninput = (e) => { State.findingDraft.description = e.target.value; };
-    $('#fnd-save').onclick = async () => {
-      const d = State.findingDraft; const desc = ($('#fnd-desc').value || '').trim();
-      if (!desc) { U.toast('Deskripsi finding wajib diisi', 'err'); return; }
-      try {
-        if (d.finding) { await Api.findings.update({ finding_id: d.finding.finding_id, description: desc, severity: d.severity, photos: d.photos }); U.toast('Finding diperbarui', 'ok'); }
-        else { await Api.findings.create({ report_id: report.report_id, param_id: leafId, param_label: U.leafFullLabel(leaf), value_at_finding: String(curVal), description: desc, severity: d.severity, photos: d.photos }); U.toast('Finding tersimpan → tiket Maintenance dibuat', 'ok'); }
-        report.findings = report.findings || []; if (!report.findings.includes(leafId)) report.findings.push(leafId);
-        root.innerHTML = ''; await reloadFindings(); refreshFindingButtons();
-      } catch (e) { U.toast(e.message, 'err'); }
-    };
-    const delBtn = $('#fnd-del'); if (delBtn) delBtn.onclick = async () => { if (!confirm('Hapus finding ini beserta tiket maintenance-nya?')) return; try { await Api.findings.remove({ finding_id: State.findingDraft.finding.finding_id }); report.findings = (report.findings || []).filter((x) => x !== leafId); U.toast('Finding dihapus'); root.innerHTML = ''; await reloadFindings(); refreshFindingButtons(); } catch (e) { U.toast(e.message, 'err'); } };
-    bindOverlayClose(root);
+  // ---------- finding per equipment ----------
+  function bindEqFindings(root) {
+    const scope = root || document;
+    $$( '[data-eq-find]', scope).forEach((b) => {
+      if (b._eqBound) return; b._eqBound = true;
+      b.onclick = () => openEquipmentFindings(b.dataset.eqFind);
+    });
+  }
+  function rerenderFormGrid() {
+    const ctx = State.current; if (!ctx) return;
+    const counts = computeCounts(ctx.report, ctx.tpl);
+    const tw = $('#table-wrap'); if (tw) { tw.innerHTML = renderTable(ctx, counts); bindEqFindings(tw); }
+    const cw = $('#cards-wrap'); if (cw) { cw.innerHTML = renderCards(ctx, counts); bindEqFindings(cw); }
+    if (typeof window.__formRebindInputs === 'function') window.__formRebindInputs();
   }
   function photoTile(ph, i) {
-    return `<div class="photo-tile" data-photo-preview="${esc(U.photoUrl(ph))}"><img src="${esc(U.photoUrl(ph))}" alt="foto"><button type="button" class="x" data-photo-remove="${i == null ? '' : i}" ${i == null ? 'hidden' : ''}>✕</button></div>`;
+    const url = U.photoUrl(ph);
+    return `<div class="photo-tile"><img src="${esc(url)}" alt="foto"><button type="button" class="btn btn-ghost btn-sm photo-rm" data-rm-photo="${i}" aria-label="Hapus">${icon('x', 14)}</button></div>`;
   }
-  function bindPhotoRemove(root, containerId, getter, rerender) {
-    const c = $('#' + containerId); if (!c) return; c.querySelectorAll('[data-photo-preview]').forEach((t) => t.onclick = (ev) => { if (ev.target.closest('[data-photo-remove]')) return; openPhotoViewer(t.dataset.photoPreview); });
-    c.querySelectorAll('[data-photo-remove]').forEach((b) => b.onclick = (ev) => { ev.stopPropagation(); const i = Number(b.dataset.photoRemove); getter().splice(i, 1); rerender(); });
+  function bindPhotoRemove(root, containerId, getPhotos, redraw) {
+    const box = typeof containerId === 'string' ? $('#' + containerId, root) : containerId;
+    if (!box) return;
+    $$('[data-rm-photo]', box).forEach((b) => {
+      b.onclick = (ev) => {
+        ev.preventDefault();
+        const photos = getPhotos();
+        const idx = Number(b.dataset.rmPhoto);
+        if (idx >= 0 && idx < photos.length) { photos.splice(idx, 1); redraw(); }
+      };
+    });
   }
-  window.openPhotoViewer = (url) => { const root = $('#overlay-root'); root.innerHTML = `<div class="modal-back open" data-close="1" style="z-index:120"><div class="modal" style="max-width:820px;background:#0B1C30;border:1px solid rgba(255,255,255,.15)"><img class="photo-big" src="${esc(url)}" alt="Foto"><div class="flex justify-end mt-12"><button class="btn btn-ghost" data-close="1">Tutup</button></div></div></div>`; bindOverlayClose(root); };
+  async function addFindingPhotos(files, draft) {
+    for (const file of Array.from(files)) {
+      if (draft.photos.length >= 5) { U.toast('Maksimal 5 foto per finding', 'err'); break; }
+      try {
+        const dataUrl = await U.compressImage(file, 1400, 0.8);
+        draft.photos.push({ photo_id: U.uid('PH'), url: dataUrl, data_url: dataUrl, caption: file.name || '', local: true, uploaded_at: new Date().toISOString() });
+      } catch (e) { U.toast(e.message, 'err'); }
+    }
+  }
+  function renderFindingEditor(root, draft, onPhotosChange) {
+    const photos = (draft.photos || []).map((ph, i) => photoTile(ph, i)).join('');
+    const host = $('#fnd-editor', root);
+    if (!host) return;
+    host.innerHTML = `
+      <div class="field"><label>Deskripsi temuan</label><textarea class="input" id="fnd-desc" rows="3" placeholder="Jelaskan kondisi equipment…">${esc(draft.description || '')}</textarea></div>
+      <div class="field"><label>Severitas</label><div class="seg" id="fnd-sev">${['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((s) => `<button type="button" class="${(draft.severity || 'MEDIUM') === s ? 'active' : ''}" data-sev="${s}">${s}</button>`).join('')}</div></div>
+      <div class="field"><label>Foto temuan (opsional, max 5) — tanggal WITA otomatis di pojok kiri bawah</label>
+        <div class="flex gap-8 wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Kamera<input type="file" id="fnd-file" accept="image/*" capture="environment" hidden></label>
+        <label class="btn btn-ghost btn-sm" style="cursor:pointer">Galeri<input type="file" id="fnd-file2" accept="image/*" hidden></label></div>
+        <div class="photo-grid mt-8" id="fnd-photos">${photos}</div></div>
+      <div class="flex gap-8 mt-12 wrap"><button class="btn btn-gold grow" id="fnd-save">${icon('check')} Simpan Finding</button>
+      ${draft.editId ? `<button class="btn btn-danger btn-sm" id="fnd-del">${icon('trash')} Hapus</button>` : ''}
+      ${!draft.editId ? '<button class="btn btn-ghost btn-sm" id="fnd-cancel-add">Batal</button>' : ''}</div>`;
+    $$('#fnd-sev button', root).forEach((b) => b.onclick = () => { $$('#fnd-sev button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); draft.severity = b.dataset.sev; });
+    $('#fnd-desc', root).oninput = (e) => { draft.description = e.target.value; };
+    const redraw = () => { $('#fnd-photos', root).innerHTML = draft.photos.map((ph, i) => photoTile(ph, i)).join(''); bindPhotoRemove(root, 'fnd-photos', () => draft.photos, redraw); };
+    redraw();
+    $('#fnd-file', root).onchange = async (e) => { await addFindingPhotos(e.target.files, draft); e.target.value = ''; redraw(); onPhotosChange && onPhotosChange(); };
+    $('#fnd-file2', root).onchange = async (e) => { await addFindingPhotos(e.target.files, draft); e.target.value = ''; redraw(); onPhotosChange && onPhotosChange(); };
+    return host;
+  }
+  function openEquipmentFindings(eqKey) {
+    const ctx = State.current; if (!ctx) return;
+    const g = groupByEqKey(ctx, eqKey); if (!g) return;
+    const meta = equipmentMeta(g);
+    const report = ctx.report;
+    function paintList(root) {
+      const list = findingsForEq(eqKey);
+      const box = $('#fnd-list', root);
+      if (!box) return;
+      box.innerHTML = list.length ? list.map((f) => `
+        <div class="glass card" style="padding:10px 12px;box-shadow:none;margin-bottom:8px">
+          <div class="flex justify-between items-start gap-8 wrap">
+            <div><b class="small">${esc(f.description || '')}</b>
+            <div class="flex gap-8 mt-4">${U.sevBadge(f.severity)}<span class="mono small muted">${esc(f.ticket_id || '')}</span></div></div>
+          </div>
+          <div class="small muted mt-4">${esc(U.fmtDateTime(f.found_at))}</div>
+          ${(f.photos || []).length ? `<div class="photo-grid mt-8" style="grid-template-columns:repeat(auto-fill,minmax(72px,1fr))">${(f.photos || []).slice(0, 4).map((ph) => `<div class="photo-tile"><img src="${esc(U.photoUrl(ph))}" alt="foto"></div>`).join('')}</div>` : ''}
+          <div class="mt-8 flex gap-8 wrap"><button type="button" class="btn btn-ghost btn-sm" data-fnd-edit="${esc(f.finding_id)}">Edit</button>
+          <button type="button" class="btn btn-soft btn-sm" data-nav-ticket="${esc(f.ticket_id)}">Maintenance</button></div>
+        </div>`).join('') : '<span class="small muted">Belum ada finding untuk equipment ini.</span>';
+      $$('[data-fnd-edit]', box).forEach((b) => b.onclick = () => startEdit(root, b.dataset.fndEdit));
+      $$('[data-nav-ticket]', box).forEach((b) => b.onclick = () => { root.innerHTML = ''; App.go('#/ticket/' + b.dataset.navTicket); });
+    }
+    function blankDraft() { return { severity: 'MEDIUM', photos: [], description: '', editId: null }; }
+    let draft = blankDraft();
+    let adding = false;
+    const root = overlayModal(`
+      <div class="flex justify-between items-start gap-12"><div><div class="card-title">${icon('search', 15)} Finding — ${esc(meta.name)}</div>
+      <div class="small muted">${esc(meta.label)}${meta.tag ? ' · ' + esc(meta.tag) : ''}</div></div>
+      <button class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
+      <div id="fnd-list" class="mt-12"></div>
+      <div id="fnd-add-bar" class="mt-12"></div>
+      <div id="fnd-editor" class="mt-12" style="display:none"></div>`);
+    Registry.bindOverlayClose(root);
+    const addBar = $('#fnd-add-bar', root);
+    function refreshAddBar() {
+      if (!ctx.canEdit) { addBar.innerHTML = ''; return; }
+      if (adding) return;
+      addBar.innerHTML = `<button type="button" class="btn btn-gold btn-sm w-full" id="fnd-new">${icon('plus')} Tambah Finding</button>`;
+      $('#fnd-new', root).onclick = () => startAdd(root);
+    }
+    function startAdd(r) {
+      if (!ctx.canEdit) return;
+      adding = true; draft = blankDraft();
+      $('#fnd-editor', r).style.display = '';
+      addBar.innerHTML = '';
+      renderFindingEditor(r, draft);
+      bindSave(r);
+    }
+    function startEdit(r, fid) {
+      const f = (State.findings || []).find((x) => x.finding_id === fid); if (!f) return;
+      adding = true; draft = { severity: f.severity || 'MEDIUM', photos: (f.photos || []).slice(), description: f.description || '', editId: fid, finding: f };
+      $('#fnd-editor', r).style.display = '';
+      addBar.innerHTML = '';
+      renderFindingEditor(r, draft);
+      bindSave(r);
+    }
+    function bindSave(r) {
+      $('#fnd-save', r).onclick = async () => {
+        const desc = ($('#fnd-desc', r).value || '').trim();
+        if (!desc) { U.toast('Deskripsi wajib diisi', 'err'); return; }
+        try {
+          const u = App.state.user;
+          if (u && u.role === 'FO') await U.assertFoShiftLive(report.report_date, report.shift);
+          if (draft.editId) {
+            await Api.findings.update({ finding_id: draft.editId, description: desc, severity: draft.severity, photos: draft.photos });
+            U.toast('Finding diperbarui', 'ok');
+          } else {
+            await Api.findings.create({
+              report_id: report.report_id,
+              equipment_key: meta.key,
+              equipment_name: meta.name,
+              param_id: '',
+              param_label: 'Equipment: ' + meta.name,
+              value_at_finding: '',
+              description: desc,
+              severity: draft.severity,
+              photos: draft.photos,
+            });
+            U.toast('Finding tersimpan → tiket Maintenance dibuat', 'ok');
+          }
+          await reloadFindings();
+          adding = false; draft = blankDraft();
+          $('#fnd-editor', r).style.display = 'none';
+          paintList(r); refreshAddBar(); rerenderFormGrid();
+        } catch (e) { U.toast(e.message, 'err'); }
+      };
+      const del = $('#fnd-del', r); if (del) del.onclick = async () => {
+        if (!confirm('Hapus finding ini beserta tiket maintenance-nya?')) return;
+        try {
+          await Api.findings.remove({ finding_id: draft.editId });
+          U.toast('Finding dihapus'); await reloadFindings();
+          adding = false; $('#fnd-editor', r).style.display = 'none'; paintList(r); refreshAddBar(); rerenderFormGrid();
+        } catch (e) { U.toast(e.message, 'err'); }
+      };
+      const cancel = $('#fnd-cancel-add', r); if (cancel) cancel.onclick = () => { adding = false; $('#fnd-editor', r).style.display = 'none'; refreshAddBar(); };
+    }
+    paintList(root); refreshAddBar();
+  }
 
   async function reloadFindings() {
     const ctx = State.current; if (!ctx) return;
-    try { const all = await Api.findings.list({}); State.findings = (all.findings || []).filter((f) => f.report_id === ctx.report.report_id); } catch (e) { State.findings = State.findings || []; }
+    try {
+      const all = await Api.findings.list({ report_id: ctx.report.report_id });
+      State.findings = all.findings || [];
+    } catch (e) { State.findings = State.findings || []; }
   }
-  function refreshFindingButtons() {
-    const ctx = State.current; if (!ctx) return; const set = new Set((State.findings || []).map((f) => f._leafId || f.param_id));
-    $$('[data-find]').forEach((b) => { b.classList.toggle('has', set.has(b.dataset.find)); });
-    $$('[data-leaf-row]').forEach((row) => { if (set.has(row.dataset.leafRow)) row.querySelector('[data-find]')?.classList.add('has'); });
-  }
-  // reload findings once per form render
-  const origAfter = App.afterRender.form;
-  App.afterRender.form = function () {
-    origAfter();
-    const ctx = State.current; if (!ctx) return;
-    (async () => {
-      await reloadFindings();
-      // map finding.param_id → leaf id (findings store param_id = leaf id)
-      State.findings.forEach((f) => f._leafId = f.param_id);
-      refreshFindingButtons();
-    })();
-  };
+
+  window.openPhotoViewer = (url) => { const root = $('#overlay-root'); root.innerHTML = `<div class="modal-back open" data-close="backdrop" style="z-index:120"><div class="modal" style="max-width:820px;background:#0B1C30;border:1px solid rgba(255,255,255,.15)"><img class="photo-big" src="${esc(url)}" alt="Foto"><div class="flex justify-end mt-12"><button class="btn btn-ghost" data-close="1">Tutup</button></div></div></div>`; bindOverlayClose(root); };
 })();

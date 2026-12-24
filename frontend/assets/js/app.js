@@ -67,6 +67,7 @@
       ${App.navForRole(u).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span>${n.countKey && c[n.countKey] ? `<span class="count ${n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : ''}">${c[n.countKey]}</span>` : ''}</button>`).join('')}
       <div class="nav-spacer"></div>
       ${userBlock(u)}
+      <button type="button" class="btn btn-ghost w-full mt-8" data-act="logout">${icon('logout')} Keluar</button>
       <div class="flex items-center justify-between small muted" style="padding:6px 8px 0"><span>Double Flash Smelter</span><span style="color:var(--done);font-weight:700">● Online</span></div>
     </aside>`;
   }
@@ -117,7 +118,7 @@
     const root = $('#app');
     root.innerHTML = `<div class="login-wrap"><div class="login-card">
       <section class="login-left">
-        <img class="login-logo" src="assets/img/logo-amman.png" alt="AMMAN" width="160" height="160">
+        <div class="login-logo-wrap"><img class="login-logo" src="assets/img/logo-amman.png" alt="AMMAN"></div>
         <div class="small" style="color:#B9C7DB">PT Amman Mineral Nusa Tenggara</div>
         <span class="badge b-gold" style="width:max-content">● Double Flash Smelter</span>
         <h1>Digitalisasi Inspeksi Field Operator</h1>
@@ -133,15 +134,14 @@
         <p class="muted small">Masuk dengan username dan password Anda untuk melanjutkan.</p>
         <form id="login-form" autocomplete="on">
           <div class="field"><label for="lg-user">Username (ID Badge)</label>
-            <input id="lg-user" class="input" name="username" placeholder="Contoh: 10700300 atau trial" autocomplete="username" required></div>
+            <input id="lg-user" class="input" name="username" placeholder="ID Badge / username Anda" autocomplete="username" required></div>
           <div class="field"><label for="lg-pass">Password</label>
             <div class="pw-row"><input id="lg-pass" class="input" name="password" type="password" placeholder="Masukkan password" autocomplete="current-password" required>
               <button type="button" class="btn btn-ghost btn-icon" id="toggle-pw" aria-label="Tampilkan password">${icon('search')}</button></div></div>
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
         </form>
-        <div class="demo-hint">Akun default: Admin <b class="mono">admin</b> / <b class="mono">admin</b> (kelola logsheet &amp; akun FO) · Field Operator <b class="mono">trial</b> / <b class="mono">trial</b> (inspeksi)</div>
-        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login.</span><span class="mono">v1.3.5</span></div>
+        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login. Draft laporan tetap tersimpan di server untuk akun Anda.</span><span class="mono">v1.3.7</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#login-form').onsubmit = async (e) => {
@@ -719,6 +719,8 @@
       if (st.resolved.mode === 'legacy_area') pay.legacy_scan = true;
       if (st.resolved.template) pay.template_snapshot = st.resolved;
       try {
+        const u = App.state.user;
+        if (u.role === 'FO') await U.assertFoShiftLive(st.date, st.shift);
         const data = await Api.reports.create(pay);
         FOScan.stop();
         App.go(App.routeHash('form', '', { id: data.report.report_id }));

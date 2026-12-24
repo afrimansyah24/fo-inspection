@@ -37,16 +37,57 @@
       return ctx;
     } catch (e) { return U._shiftCtx; }
   };
+  U.witaParts = (d) => {
+    d = d || new Date();
+    const parts = {};
+    new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Makassar', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false })
+      .formatToParts(d).forEach((p) => { parts[p.type] = p.value; });
+    return { date: `${parts.year}-${parts.month}-${parts.day}`, h: Number(parts.hour), m: Number(parts.minute) };
+  };
   U.currentShift = (d) => {
     if (!d && U._shiftCtx && (Date.now() - U._shiftCtxAt) < 60000) return U._shiftCtx.shift;
-    d = d || new Date(); const h = d.getHours(); return (h >= 6 && h < 18) ? 'DAY' : 'NIGHT';
+    const p = U.witaParts(d);
+    return (p.h >= 6 && p.h < 18) ? 'DAY' : 'NIGHT';
   };
-  // Tanggal kerja untuk shift Night yang dimulai sebelum jam 06:00 = tanggal sebelumnya.
+  // Tanggal kerja untuk shift Night yang dimulai sebelum jam 06:00 = tanggal sebelumnya (WITA).
   U.shiftWorkDate = (d) => {
     if (!d && U._shiftCtx && (Date.now() - U._shiftCtxAt) < 60000 && U._shiftCtx.workDate) return U._shiftCtx.workDate;
-    d = d || new Date(); const h = d.getHours();
-    if (h < 6) return U.addDays(U.todayStr(d), -1);
-    return U.todayStr(d);
+    const p = U.witaParts(d);
+    if (p.h < 6) return U.addDays(p.date, -1);
+    return p.date;
+  };
+  U.liveShiftRef = () => ({
+    shift: (U._shiftCtx && U._shiftCtx.shift) || U.currentShift(),
+    workDate: (U._shiftCtx && U._shiftCtx.workDate) || U.shiftWorkDate(),
+    hours: (U._shiftCtx && U._shiftCtx.hours) || U.SHIFT[U.currentShift()].hours,
+  });
+  /** FO: tolak isian jika shift/tanggal laporan bukan shift kerja aktif (WITA). */
+  U.assertFoShiftLive = async (date, shift, opts) => {
+    opts = opts || {};
+    await U.syncShiftContext(true);
+    const live = U.liveShiftRef();
+    const sh = String(shift || '').toUpperCase();
+    const dt = String(date || '');
+    if (sh !== live.shift) {
+      const msg = `Gagal: shift ${U.curShiftLabel(sh)} sudah berakhir. Saat ini shift ${U.curShiftLabel(live.shift)} (${live.hours} WITA). Pengisian tidak diizinkan.`;
+      if (opts.alert !== false) alert(msg);
+      const err = new Error(msg);
+      err.code = 'SHIFT_ENDED';
+      throw err;
+    }
+    if (dt !== live.workDate) {
+      const msg = `Gagal: tanggal kerja tidak sesuai. Gunakan ${U.fmtDate(live.workDate)} untuk shift ${U.curShiftLabel(sh)} (${live.hours} WITA).`;
+      if (opts.alert !== false) alert(msg);
+      const err = new Error(msg);
+      err.code = 'SHIFT_DATE';
+      throw err;
+    }
+    return live;
+  };
+  U.foMayEditReport = (report, user) => {
+    if (!report || !user || user.role !== 'FO') return true;
+    const live = U.liveShiftRef();
+    return String(report.shift) === live.shift && String(report.report_date) === String(live.workDate);
   };
   U.prevShift = (shift) => flowPrev(shift);
   function flowPrev(shift) { return shift === 'DAY' ? 'NIGHT' : 'DAY'; }
@@ -110,17 +151,35 @@
   U.progressClass = (st) => ({ IN_PROGRESS: 'p-blue', DONE: 'p-green', SHUTDOWN: 'p-purple', POSTPONED: 'p-amber' }[st] || '');
 
   // ---------- media helpers ----------
-  U.compressImage = (file, maxSide, quality) => new Promise((resolve, reject) => {
+  U.photoWatermarkText = (d) => {
+    const dt = d || new Date();
+    const p = U.witaParts(dt);
+    const mm = String(p.m || 0).padStart(2, '0');
+    return `${U.fmtDate(p.date)} · ${String(p.h).padStart(2, '0')}:${mm} WITA`;
+  };
+  U.compressImage = (file, maxSide, quality, watermarkText) => new Promise((resolve, reject) => {
     const img = new Image(); const url = URL.createObjectURL(file);
     img.onload = () => {
       const side = maxSide || 1400; let w = img.width, hgt = img.height;
       if (Math.max(w, hgt) > side) { const k = side / Math.max(w, hgt); w = Math.round(w * k); hgt = Math.round(hgt * k); }
       const c = document.createElement('canvas'); c.width = w; c.height = hgt;
-      c.getContext('2d').drawImage(img, 0, 0, w, hgt);
+      const ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, hgt);
+      const label = watermarkText || U.photoWatermarkText(new Date());
+      const pad = Math.max(8, Math.round(Math.min(w, hgt) * 0.018));
+      const fontSize = Math.max(10, Math.round(Math.min(w, hgt) * 0.022));
+      ctx.font = `600 ${fontSize}px "Instrument Sans", Arial, sans-serif`;
+      ctx.textBaseline = 'bottom';
+      const x = pad; const y = hgt - pad;
+      ctx.strokeStyle = 'rgba(11,28,48,0.65)';
+      ctx.lineWidth = Math.max(2, Math.round(fontSize * 0.14));
+      ctx.strokeText(label, x, y);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fillText(label, x, y);
       URL.revokeObjectURL(url);
       resolve(c.toDataURL('image/jpeg', quality || 0.8));
     };
-    img.onerror = (e) => { URL.revokeObjectURL(url); reject(new Error('Gagal membaca gambar')); };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Gagal membaca gambar')); };
     img.src = url;
   });
 

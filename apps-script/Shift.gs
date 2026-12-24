@@ -25,10 +25,11 @@ var Shift_ = (function () {
     var sh = String(shift || '').toUpperCase();
     var dt = String(date || '');
     if (sh !== live.shift) {
-      throw new Error('Shift tidak sesuai waktu saat ini (' + live.shift + ' ' + live.hours + '). Pilih ' + live.shift + '.');
+      var lbl = { DAY: 'Day', NIGHT: 'Night' };
+      throw new Error('Gagal: shift ' + (lbl[sh] || sh) + ' sudah berakhir. Saat ini shift ' + (lbl[live.shift] || live.shift) + ' (' + live.hours + ' WITA). Pengisian tidak diizinkan.');
     }
     if (dt !== live.workDate) {
-      throw new Error('Tanggal kerja salah untuk shift ' + sh + '. Tanggal yang benar: ' + live.workDate + '.');
+      throw new Error('Gagal: tanggal kerja tidak sesuai. Gunakan ' + live.workDate + ' untuk shift ' + (sh === 'DAY' ? 'Day' : 'Night') + ' (' + live.hours + ' WITA).');
     }
   }
   return { context: context, assertFoSession: assertFoSession, addDays: addDays };
