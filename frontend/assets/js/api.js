@@ -5,8 +5,8 @@
   'use strict';
   const cfg = window.FO_CONFIG || {};
   const API_URL = (cfg.API_URL || '').trim();
-  const TOKEN_KEY = 'fo_inspection_token_v1';
-  let session = { token: localStorage.getItem(TOKEN_KEY) || '', user: null };
+  /* Token hanya di memori — tiap buka/reload aplikasi wajib login lagi (lebih aman). */
+  let session = { token: '', user: null };
 
   async function remoteCall(action, payload) {
     if (!API_URL) throw new Error('API backend belum dikonfigurasi (FO_CONFIG.API_URL kosong).');
@@ -34,12 +34,11 @@
     async login(username, password) {
       const data = await call('auth.login', { username, password });
       session.token = data.token; session.user = data.user;
-      localStorage.setItem(TOKEN_KEY, data.token);
       return data.user;
     },
     logout() {
       try { call('auth.logout', {}); } catch (e) {}
-      session.token = ''; session.user = null; localStorage.removeItem(TOKEN_KEY);
+      session.token = ''; session.user = null;
     },
     async refreshMe() {
       if (!session.token) return null;
@@ -49,8 +48,7 @@
       } catch (e) { session.token = ''; session.user = null; localStorage.removeItem(TOKEN_KEY); return null; }
     },
     async restoreSession() {
-      if (!session.token) return null;
-      return this.refreshMe();
+      return null;
     },
     call,
     // convenience wrappers --------------------------------------------------

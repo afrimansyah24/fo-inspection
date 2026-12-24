@@ -27,15 +27,17 @@
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'logsheet', label: 'Kelola Logsheet', icon: 'list' },
     { route: 'foAccounts', label: 'Kelola Akun FO', icon: 'user' },
+    { route: 'maintenance', label: 'Maintenance', icon: 'wrench' },
+    { route: 'shutdown', label: 'Shutdown', icon: 'power' },
     { route: 'pdf', label: 'Download PDF', icon: 'download' },
     { route: 'settings', label: 'Pengaturan', icon: 'settings' },
   ];
-  // Admin tidak melakukan inspeksi: tidak ada menu Mulai Inspeksi / Laporan / Finding / Maintenance / Shutdown.
+  // Admin tidak melakukan inspeksi; hanya lihat maintenance/shutdown + kelola data.
   App.navForRole = (u) => (u && u.role === 'ADMIN') ? ADMIN_NAV.slice() : App.nav.slice();
 
   App.isAdmin = () => App.state.user && App.state.user.role === 'ADMIN';
   const ADMIN_ONLY_ROUTES = ['logsheet', 'foAccounts'];
-  const ADMIN_BLOCKED_ROUTES = ['start', 'form', 'reports', 'findings', 'maintenance', 'shutdown', 'ticket'];
+  const ADMIN_BLOCKED_ROUTES = ['start', 'form', 'reports', 'findings', 'ticket'];
 
   // ---------- routing ----------
   App.parseHash = () => {
@@ -132,7 +134,7 @@
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
         </form>
         <div class="demo-hint">Akun default: Admin <b class="mono">admin</b> / <b class="mono">admin</b> (kelola logsheet &amp; akun FO) · Field Operator <b class="mono">trial</b> / <b class="mono">trial</b> (inspeksi)</div>
-        <div class="flex justify-between small muted mt-16"><span>Wajib ganti password saat login pertama.</span><span class="mono">v1.3.1 · PWA Ready</span></div>
+        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login.</span><span class="mono">v1.3.4</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#login-form').onsubmit = async (e) => {
@@ -142,7 +144,9 @@
         const u = await Api.login($('#lg-user').value.trim(), $('#lg-pass').value);
         App.state.user = u;
         await U.syncShiftContext(true);
-        if (u.must_change_password) { App.go('#/settings?pw=1'); } else App.go('#/dashboard');
+        const dest = u.must_change_password ? '#/settings?pw=1' : (App._postLoginHash || '#/dashboard');
+        App._postLoginHash = '';
+        App.go(dest);
         await App.boot();
         await App.render();
       } catch (ex) { err.textContent = ex.message || 'Login gagal'; err.style.display = 'block'; }
@@ -160,7 +164,11 @@
   App.render = async () => {
     const { route, sub, sub2, params } = App.parseHash();
     App.state.route = route; App.state.params = params; App.state.sub = sub; App.state.sub2 = sub2;
-    if (route === 'login' || !App.state.user) { App.renderLogin(); return; }
+    if (route === 'login' || !App.state.user) {
+      if (!App.state.user && route !== 'login') App._postLoginHash = location.hash || '#/dashboard';
+      App.renderLogin();
+      return;
+    }
     if (ADMIN_ONLY_ROUTES.indexOf(route) >= 0 && !App.isAdmin()) {
       U.toast('Menu ini hanya untuk admin.', 'err');
       App.go('#/dashboard');
@@ -169,6 +177,11 @@
     if (ADMIN_BLOCKED_ROUTES.indexOf(route) >= 0 && App.isAdmin()) {
       U.toast('Akun admin tidak mengerjakan inspeksi. Gunakan menu Kelola Logsheet / Kelola Akun FO.', 'err');
       App.go('#/dashboard');
+      return;
+    }
+    if (App.isAdmin() && route === 'shutdown' && sub) {
+      U.toast('Admin hanya dapat melihat daftar shutdown. Detail & edit hanya untuk FO Maintenance.', 'err');
+      App.go('#/shutdown');
       return;
     }
     // shell is mounted once

@@ -208,5 +208,60 @@
   U.crewBadge = (c) => c ? `<span class="badge b-neutral">Grup ${U.esc(c)}</span>` : '';
   U.roleLabel = { FO: 'Field Operator', SUPERVISOR: 'Supervisor', MAINTENANCE: 'Maintenance', ADMIN: 'Admin' };
 
+  // ---------- filter compact (ikon pop-up) ----------
+  const _filterPanels = {};
+  U.filterCompactBtn = (id, state, fields) => {
+    const n = (fields || []).filter((f) => {
+      const v = state[f.key];
+      const empty = f.empty != null ? f.empty : '';
+      return v != null && v !== '' && v !== empty;
+    }).length;
+    return `<button type="button" class="btn btn-soft filter-compact-btn" data-filter-open="${U.esc(id)}" aria-label="Filter">${U.icon('filter', 17)}${n ? `<span class="filter-badge">${n}</span>` : ''}</button>`;
+  };
+  U.registerFilterPanel = (id, state, fields, onApply) => { _filterPanels[id] = { state, fields, onApply }; };
+  U.bindFilterButtons = (root, id) => {
+    U.$$(`[data-filter-open="${id}"]`, root || document).forEach((btn) => { btn.onclick = (e) => { e.preventDefault(); U.openFilterPanel(id); }; });
+  };
+  U.openFilterPanel = (id) => {
+    const cfg = _filterPanels[id]; if (!cfg || !window.Registry) return;
+    const { state, fields, onApply } = cfg;
+    const mkField = (f) => {
+      const val = state[f.key] != null ? state[f.key] : (f.empty != null ? f.empty : '');
+      if (f.type === 'date') return `<div class="field"><label>${U.esc(f.label)}</label><input class="input" type="date" data-fk="${U.esc(f.key)}" value="${U.esc(val)}"></div>`;
+      if (f.type === 'text') return `<div class="field"><label>${U.esc(f.label)}</label><input class="input" data-fk="${U.esc(f.key)}" value="${U.esc(val)}" placeholder="${U.esc(f.placeholder || '')}"></div>`;
+      const opts = f.options || [];
+      if (f.type === 'segment') {
+        return `<div class="field"><label>${U.esc(f.label)}</label><div class="seg" data-fk="${U.esc(f.key)}">${opts.map((o) => `<button type="button" class="${String(val) === String(o.v) ? 'active' : ''}" data-fv="${U.esc(o.v)}">${U.esc(o.l)}</button>`).join('')}</div></div>`;
+      }
+      return `<div class="field"><label>${U.esc(f.label)}</label><select class="input" data-fk="${U.esc(f.key)}">${opts.map((o) => `<option value="${U.esc(o.v)}" ${String(val) === String(o.v) ? 'selected' : ''}>${U.esc(o.l)}</option>`).join('')}</select></div>`;
+    };
+    const root = Registry.overlayModal(`<div class="flex justify-between items-center"><div class="card-title">${U.icon('filter', 16)} Filter</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${U.icon('x')}</button></div>
+      <div class="mt-12" style="display:flex;flex-direction:column;gap:10px">${fields.map(mkField).join('')}</div>
+      <div class="flex gap-8 mt-16"><button type="button" class="btn btn-gold grow" id="fp-apply">${U.icon('check')} Terapkan</button><button type="button" class="btn btn-ghost" id="fp-reset">Reset</button></div>`);
+    fields.filter((f) => f.type === 'segment').forEach((f) => {
+      const seg = U.$(`[data-fk="${f.key}"]`, root);
+      if (!seg) return;
+      U.$$('button', seg).forEach((b) => b.onclick = () => { U.$$('button', seg).forEach((x) => x.classList.remove('active')); b.classList.add('active'); });
+    });
+    const collect = () => {
+      fields.forEach((f) => {
+        if (f.type === 'segment') {
+          const seg = U.$(`[data-fk="${f.key}"]`, root);
+          const act = seg && U.$$('button', seg).find((b) => b.classList.contains('active'));
+          state[f.key] = act ? act.dataset.fv : (f.empty != null ? f.empty : '');
+        } else {
+          const el = U.$(`[data-fk="${f.key}"]`, root);
+          state[f.key] = el ? el.value : (f.empty != null ? f.empty : '');
+        }
+      });
+    };
+    U.$('#fp-reset', root).onclick = () => {
+      fields.forEach((f) => { state[f.key] = f.empty != null ? f.empty : ''; });
+      root.innerHTML = '';
+      if (onApply) onApply();
+    };
+    U.$('#fp-apply', root).onclick = () => { collect(); root.innerHTML = ''; if (onApply) onApply(); };
+  };
+
   window.U = U;
 })();

@@ -73,6 +73,8 @@ button,input,select,textarea{font:inherit;color:inherit}
 .b-cancelled{background:#E5E7EB;color:#4B5563}
 .b-shutdown{background:#EDE9FE;color:#5B21B6}
 .b-neutral{background:#E5EEFF;color:#334155}
+.filter-compact-btn{position:relative;min-width:44px;padding:8px 12px}
+.filter-compact-btn .filter-badge{position:absolute;top:2px;right:2px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--gold);color:var(--gold-ink);font-size:10px;font-weight:800;line-height:16px;text-align:center}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:var(--radius-pill);border:1px solid rgba(11,28,48,.12);background:rgba(255,255,255,.8);font-size:13px;font-weight:600;cursor:pointer}
 .chip.active{background:var(--gold);border-color:var(--gold);color:var(--gold-ink)}
 

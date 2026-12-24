@@ -393,8 +393,9 @@
     const root = $('#overlay-root'); root.innerHTML = `<div class="scrim open" data-close="1"></div><div class="sheet open" role="dialog" aria-modal="true"><div class="sheet-handle"></div>${html}</div>`;
     return root;
   }
-  function overlayModal(html) {
+  function overlayModal(html, cb) {
     const root = $('#overlay-root'); root.innerHTML = `<div class="modal-back open" data-close="backdrop"><div class="modal" role="dialog" aria-modal="true">${html}</div></div>`;
+    bindOverlayClose(root, cb);
     return root;
   }
   function bindOverlayClose(root, cb) {

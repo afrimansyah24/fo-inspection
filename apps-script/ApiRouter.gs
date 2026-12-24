@@ -541,6 +541,8 @@ var ApiRouter_ = (function () {
     if (f.area) list = list.filter(function (t) { return t.area === f.area; });
     if (f.status) list = list.filter(function (t) { return t.status === f.status; });
     if (f.crew) list = list.filter(function (t) { return t.reporter_crew === f.crew; });
+    if (f.date) list = list.filter(function (t) { return t.report_date === f.date; });
+    if (f.sev) list = list.filter(function (t) { return t.severity === f.sev; });
     return { tickets: list.sort(function (a, b) { return (b.updated_at || '').localeCompare(a.updated_at || ''); }) };
   };
   handlers['maintenance.get'] = function (db, u, p) {
@@ -549,7 +551,7 @@ var ApiRouter_ = (function () {
     return { ticket: t, finding: db.findings.find(function (f) { return f.finding_id === t.finding_id; }) || null };
   };
   handlers['maintenance.update'] = function (db, cur, p) {
-    Auth_.needRole(cur, 'MAINTENANCE', 'ADMIN');
+    Auth_.needRole(cur, 'MAINTENANCE');
     var t = db.tickets.find(function (x) { return x.ticket_id === p.ticket_id; });
     if (!t) throw new Error('Tiket tidak ditemukan');
     var old = t.status; var st = p.status || t.status;
@@ -602,10 +604,11 @@ var ApiRouter_ = (function () {
     var list = db.shutdown.slice();
     if (f.area) list = list.filter(function (x) { return x.area === f.area; });
     if (f.status) list = list.filter(function (x) { return x.status === f.status; });
+    if (f.date) list = list.filter(function (x) { return x.target_date === f.date || x.report_date === f.date; });
     return { items: list.sort(function (a, b) { return (b.updated_at || '').localeCompare(a.updated_at || ''); }) };
   };
   handlers['shutdown.update'] = function (db, cur, p) {
-    Auth_.needRole(cur, 'MAINTENANCE', 'ADMIN');
+    Auth_.needRole(cur, 'MAINTENANCE');
     var sh = db.shutdown.find(function (x) { return x.shutdown_id === p.shutdown_id; });
     if (!sh) throw new Error('Item shutdown tidak ditemukan');
     var old = sh.status; var st = p.status || sh.status;
