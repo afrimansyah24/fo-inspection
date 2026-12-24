@@ -24,6 +24,8 @@ var Db_ = (function () {
   function initSheets(spreadsheet) {
     var names = Object.keys(Config_.SHEETS).map(function (k) { return Config_.SHEETS[k]; });
     names.forEach(function (n) {
+      // InspectionLog punya header kolom sendiri (lihat InspectionExport_.syncReport)
+      if (n === Config_.SHEETS.INSPECTION_LOG) return;
       var sh = spreadsheet.getSheetByName(n);
       if (!sh) sh = spreadsheet.insertSheet(n);
       if (sh.getLastRow() === 0) {
@@ -94,7 +96,7 @@ var Db_ = (function () {
     var db = {};
     COLLECTIONS.forEach(function (c) { db[c.key] = listEntities(Config_.SHEETS[c.sheet]); });
     db.draft_versions = loadDraftVersions_();
-    db.settings = { shift_day: '07:00–19:00', shift_night: '19:00–07:00', roster: {} };
+    db.settings = { shift_day: '06:00–18:00', shift_night: '18:00–06:00', roster: {} };
     return db;
   }
   /** Snapshot JSON semua entitas — dipakai untuk mendeteksi entitas yang berubah saja. */
@@ -146,23 +148,27 @@ var Db_ = (function () {
   }
   function seedIfEmpty() {
     var seedUsers = [
-      { user_id: 'U-ADMIN', username: 'admin', name: 'Site Admin', id_badge: 'admin', crew: 'A', role: 'ADMIN', area_pic: [], password: 'trial', must_change_password: false, active: true },
-      { user_id: 'U-ADMIN-TR', username: 'trial', name: 'Admin Trial', id_badge: 'trial', crew: 'A', role: 'ADMIN', area_pic: ['FSF', 'FCF', 'GH'], password: 'trial', must_change_password: false, active: true },
-      { user_id: 'U-SUP', username: 'trial.sup', name: 'Rian Kusuma', id_badge: 'trial.sup', crew: 'A', role: 'SUPERVISOR', area_pic: ['FSF', 'FCF', 'GH'], password: 'trial', must_change_password: false, active: true },
-      { user_id: 'U-MNT', username: 'trial.maint', name: 'Budi Santoso', id_badge: 'trial.maint', crew: 'B', role: 'MAINTENANCE', area_pic: [], password: 'trial', must_change_password: false, active: true },
-      { user_id: 'U-FO-300', username: '10700300', name: 'Andi Pratama', id_badge: '10700300', crew: 'A', role: 'FO', area_pic: ['FSF', 'FCF'], password: 'trial', must_change_password: false, active: true },
-      { user_id: 'U-FO-733', username: '10700733', name: 'Baskoro David Berlian', id_badge: '10700733', crew: 'B', role: 'FO', area_pic: ['GH'], password: 'trial', must_change_password: false, active: true },
-      { user_id: 'U-FO-879', username: '10700879', name: 'Syamsul Bahri', id_badge: '10700879', crew: 'C', role: 'FO', area_pic: ['FCF'], password: 'trial', must_change_password: false, active: true },
-      { user_id: 'U-FO-801', username: '10700801', name: 'Dimas Rafi Ainnurreza', id_badge: '10700801', crew: 'C', role: 'FO', area_pic: ['FSF'], password: 'trial', must_change_password: false, active: true },
+      { user_id: 'U-ADMIN', username: 'admin', name: 'Site Admin', id_badge: 'admin', crew: 'A', role: 'ADMIN', area_pic: [], password: 'admin', must_change_password: false, active: true },
+      { user_id: 'U-FO-TR', username: 'trial', name: 'FO Trial', id_badge: 'trial', crew: 'A', role: 'FO', area_pic: ['FSF', 'FCF', 'GH'], password: 'trial', must_change_password: false, active: true },
     ];
-    // Idempoten: tambahkan akun yang belum ada saja (aman dijalankan berulang).
-    var existing = listEntities(Config_.SHEETS.USERS);
-    var have = {};
-    existing.forEach(function (u) { have[String(u.username).toLowerCase()] = true; });
-    var missing = seedUsers.filter(function (u) { return !have[String(u.username).toLowerCase()]; });
-    if (!missing.length) return;
     Db_.withDb(function (db) {
-      db.users = (db.users || []).concat(missing);
+      var keep = { admin: true, trial: true };
+      db.users = (db.users || []).filter(function (u) {
+        return keep[String(u.username || '').toLowerCase()];
+      });
+      seedUsers.forEach(function (su) {
+        var idx = db.users.findIndex(function (x) {
+          return String(x.username).toLowerCase() === String(su.username).toLowerCase();
+        });
+        if (idx < 0) db.users.push(JSON.parse(JSON.stringify(su)));
+        else {
+          db.users[idx].password = su.password;
+          db.users[idx].role = su.role;
+          db.users[idx].name = su.name;
+          db.users[idx].active = true;
+          if (su.area_pic) db.users[idx].area_pic = su.area_pic;
+        }
+      });
       if (typeof Logsheet_ !== 'undefined') Logsheet_.seedDefaults(db);
     });
   }

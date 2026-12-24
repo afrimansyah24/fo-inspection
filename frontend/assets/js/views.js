@@ -331,13 +331,10 @@
   }
   async function buildSpecs() {
     const areas = pf.mode === 'combined' ? ['FSF', 'FCF', 'GH'] : [pf.area];
-    const specs = [];
-    for (const a of areas) {
-      const s = await Api.reports.slotInfo({ area: a, date: pf.date, shift: pf.shift });
-      if (!s.awalSubmitted && !s.akhirSubmitted) { if (pf.mode === 'single') throw new Error('Belum ada laporan submitted untuk area ' + a + ' pada slot ini'); specs.push({ area: a, awal: null, akhir: null }); continue; }
-      specs.push({ area: a, awal: s.awalSubmitted, akhir: s.akhirSubmitted });
-    }
-    return specs;
+    // Server memeriksa ketersediaan data dulu; jika kosong mengembalikan pesan "Tidak ada data inspeksi…".
+    const res = await Api.reports.forPdf({ date: pf.date, shift: pf.shift, areas, mode: pf.mode, area: pf.mode === 'single' ? pf.area : undefined });
+    const specs = res.specs || [];
+    return areas.map((a) => specs.find((x) => x.area === a) || { area: a, awal: null, akhir: null });
   }
   App.afterRender.pdf = () => {
     $$('[data-pf]').forEach((b) => b.onclick = () => { pf[b.dataset.pf] = b.dataset.v; pf.previewUrl = null; App.render(); });
@@ -361,7 +358,7 @@
     if (params && params.tab) settingsTab = params.tab;
     if (!admin && (settingsTab === 'users' || settingsTab === 'templates')) settingsTab = 'profile';
     const tabs = [`<button class="${settingsTab === 'profile' ? 'active' : ''}" data-st="profile">Profil &amp; Password</button>`];
-    if (admin) tabs.push(`<button class="${settingsTab === 'users' ? 'active' : ''}" data-st="users">Kelola FO &amp; Crew</button>`, `<button class="${settingsTab === 'templates' ? 'active' : ''}" data-st="templates">Template Form</button>`);
+    if (admin) tabs.push(`<button class="${settingsTab === 'users' ? 'active' : ''}" data-st="users">Kelola Akun FO</button>`, `<button class="${settingsTab === 'templates' ? 'active' : ''}" data-st="templates">Template Form</button>`);
     let body = '';
     if (settingsTab === 'profile') {
       body = `<div class="glass card" style="max-width:560px"><div class="card-title">Profil Pengguna</div><div class="grid g-2 mt-12"><div><div class="small muted">Nama</div><b>${esc(u.name)}</b></div><div><div class="small muted">ID Badge / Username</div><b class="mono">${esc(u.id_badge)}</b></div><div><div class="small muted">Grup / Crew</div><b>${esc(u.crew || '—')}</b></div><div><div class="small muted">Peran</div><b>${esc(U.roleLabel[u.role] || u.role)}</b></div><div><div class="small muted">Area PIC</div><b>${esc((u.area_pic || []).join(', ') || '—')}</b></div></div>
@@ -372,13 +369,11 @@
         <div class="field"><label>Ulangi password baru</label><input class="input" type="password" id="pw-new2"></div>
         <button class="btn btn-gold mt-16" id="pw-save">${icon('check')} Simpan Password</button></div>`;
     } else if (settingsTab === 'users') {
-      const data = await Api.users.list(); const users = data.users || [];
-      body = `<div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div><div class="card-title">Data FO, Supervisor, Maintenance, Admin</div><div class="small muted">Setiap FO punya akun masing-masing (username = ID badge). Crew / Grup dipakai sebagai penanda lintas grup A / B / C.</div></div><button class="btn btn-gold btn-sm" id="u-add">${icon('plus')} Tambah Akun</button></div>
-        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>Nama</th><th>ID Badge / Username</th><th>Grup</th><th>Peran</th><th>Area PIC</th><th>Aktif</th><th>Aksi</th></tr></thead><tbody>${users.map((x) => `<tr><td><b class="small">${esc(x.name)}</b></td><td class="mono small">${esc(x.id_badge)}</td><td>${U.crewBadge(x.crew)}</td><td><span class="badge b-neutral">${esc(U.roleLabel[x.role] || x.role)}</span></td><td class="small">${esc((x.area_pic || []).join(', ') || '—')}</td><td>${x.active === false ? '<span class="badge b-cancelled">Nonaktif</span>' : '<span class="badge b-done">Aktif</span>'}</td><td><button class="btn btn-soft btn-sm" data-act="u-edit" data-id="${esc(x.user_id)}">Ubah</button> <button class="btn btn-ghost btn-sm" data-act="u-reset" data-id="${esc(x.user_id)}">Reset PW</button></td></tr>`).join('')}</tbody></table></div></div>`;
+      body = await accountsBody();
     } else {
       const tpls = Object.keys(window.FO_TEMPLATES).map((a) => { const t = window.FO_TEMPLATES[a]; const n = t.groups.reduce((s, g) => s + U.leavesOfGroup(g).length, 0); return `<div class="glass card" style="box-shadow:none;background:var(--surface-2)"><b>${esc(U.areaName[a])}</b><div class="small muted mt-8">${t.sections.length} section · ${t.groups.length} grup alat · ${n} parameter · ${t.pages.length} halaman ${t.pages[0].w > 600 ? 'Letter' : 'A4'}</div><div class="small muted">Sumber: ${esc(t.pdf)}</div></div>`; }).join('');
       body = `<div class="glass card"><div class="card-title">Template Form (read-only)</div><div class="small muted">Template dibangkitkan otomatis dari PDF resmi — perubahan struktur dilakukan oleh admin melalui tools/build_templates.py.</div><div class="grid g-3 mt-12">${tpls}</div>
-        <div class="divider"></div><div class="card-title">Pengaturan Shift</div><div class="small muted mt-8">Day: 07:00–19:00 · Night: 19:00–07:00 (WITA)</div></div>`;
+        <div class="divider"></div><div class="card-title">Pengaturan Shift</div><div class="small muted mt-8">Day: 06:00–18:00 · Night: 18:00–06:00 (WITA, 12 jam). Shift Night sebelum pukul 06:00 tercatat pada tanggal kerja sebelumnya.</div></div>`;
     }
     return `<div><h1 class="page-title">Pengaturan</h1><div class="page-sub">Profil pengguna, ganti password, dan master data FO / crew / template.</div></div>
       <div class="seg" style="align-self:flex-start">${tabs.join('')}</div>${body}`;
@@ -393,7 +388,21 @@
     const add = $('#u-add'); if (add) add.onclick = () => openUserForm(null);
     $$('[data-act="u-edit"]').forEach((b) => b.onclick = async () => { const d = await Api.users.list(); openUserForm(d.users.find((x) => x.user_id === b.dataset.id)); });
     $$('[data-act="u-reset"]').forEach((b) => b.onclick = async () => { if (!confirm('Reset password ke "trial" dan wajib ganti saat login?')) return; try { await Api.users.resetPassword({ user_id: b.dataset.id, new_password: 'trial' }); U.toast('Password direset ke trial', 'ok'); } catch (e) { U.toast(e.message, 'err'); } });
+    $$('[data-act="u-delete"]').forEach((b) => b.onclick = async () => { if (!confirm('Hapus akun FO ini? Tindakan ini tidak dapat dibatalkan.')) return; try { await Api.users.remove({ user_id: b.dataset.id }); U.toast('Akun FO dihapus', 'ok'); App.render(); } catch (e) { U.toast(e.message, 'err'); } });
   };
+  App.afterRender.foAccounts = () => { App.afterRender.settings(); };
+  async function accountsBody() {
+    const data = await Api.users.list(); const all = data.users || [];
+    const users = all.filter((x) => x.role === 'FO');
+    const rows = users.map((x) => {
+      const isDefaultTrial = String(x.username || '').toLowerCase() === 'trial';
+      return `<tr><td><b class="small">${esc(x.name)}</b></td><td class="mono small">${esc(x.id_badge)}</td><td>${U.crewBadge(x.crew)}</td><td class="small">${esc((x.area_pic || []).join(', ') || '—')}</td><td>${x.active === false ? '<span class="badge b-cancelled">Nonaktif</span>' : '<span class="badge b-done">Aktif</span>'}</td><td><button class="btn btn-soft btn-sm" data-act="u-edit" data-id="${esc(x.user_id)}">Ubah</button> <button class="btn btn-ghost btn-sm" data-act="u-reset" data-id="${esc(x.user_id)}">Reset PW</button>${isDefaultTrial ? '' : ` <button class="btn btn-ghost btn-sm" style="color:var(--danger)" data-act="u-delete" data-id="${esc(x.user_id)}">${icon('trash', 14)} Hapus</button>`}</td></tr>`;
+    }).join('');
+    return `<div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div><div class="card-title">Kelola Akun FO</div><div class="small muted">Daftar akun Field Operator (username = ID badge). Akun admin tidak termasuk di sini dan akun FO trial default tidak dapat dihapus.</div></div><button class="btn btn-gold btn-sm" id="u-add">${icon('plus')} Tambah Akun FO</button></div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>Nama</th><th>ID Badge / Username</th><th>Grup</th><th>Area PIC</th><th>Aktif</th><th>Aksi</th></tr></thead><tbody>${rows || '<tr><td colspan="6" class="small muted">Belum ada akun FO.</td></tr>'}</tbody></table></div></div>`;
+  }
+  App.views.foAccounts = async () => `<div><h1 class="page-title">Kelola Akun FO</h1><div class="page-sub">Tambah, ubah, reset password, atau hapus akun Field Operator. Akun ini dipakai FO untuk login dan memindai QR inspeksi.</div></div>` + await accountsBody();
+
   function openUserForm(u) {
     const isNew = !u; u = u || { name: '', id_badge: '', crew: 'A', role: 'FO', area_pic: [], active: true };
     const root = Registry.overlayModal(`
@@ -401,7 +410,7 @@
       <div class="field"><label>Nama lengkap</label><input class="input" id="uf-name" value="${esc(u.name)}"></div>
       <div class="field"><label>ID Badge (username)</label><input class="input mono" id="uf-badge" value="${esc(u.id_badge)}" ${isNew ? '' : 'disabled'}></div>
       <div class="field"><label>Grup / Crew</label><div class="seg" id="uf-crew">${['A', 'B', 'C'].map((c) => `<button type="button" class="${u.crew === c ? 'active' : ''}" data-v="${c}">Grup ${c}</button>`).join('')}</div></div>
-      <div class="field"><label>Peran</label><select class="input" id="uf-role">${Object.entries(U.roleLabel).map(([k, v]) => `<option value="${k}" ${u.role === k ? 'selected' : ''}>${v}</option>`).join('')}</select></div>
+      <div class="field"><label>Peran</label><input class="input" value="Field Operator (FO)" disabled></div>
       <div class="field"><label>Area PIC (Field Operator)</label><div class="flex gap-8">${['FSF', 'FCF', 'GH'].map((a) => `<label class="chip ${(u.area_pic || []).includes(a) ? 'active' : ''}" style="cursor:pointer"><input type="checkbox" class="uf-area" value="${a}" ${(u.area_pic || []).includes(a) ? 'checked' : ''} style="accent-color:var(--gold-deep)"> ${a}</label>`).join('')}</div></div>
       <div class="field"><label><input type="checkbox" id="uf-active" ${u.active === false ? '' : 'checked'} style="accent-color:var(--gold-deep)"> Akun aktif</label></div>
       ${isNew ? '<div class="demo-hint">Password awal: <b class="mono">trial</b> — pengguna wajib menggantinya saat login pertama.</div>' : ''}
@@ -409,7 +418,7 @@
     const st = { crew: u.crew || 'A' };
     $$('#uf-crew button', root).forEach((b) => b.onclick = () => { $$('#uf-crew button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); st.crew = b.dataset.v; });
     $('#uf-save', root).onclick = async () => {
-      const p = { name: $('#uf-name', root).value.trim(), crew: st.crew, role: $('#uf-role', root).value, area_pic: $$('.uf-area:checked', root).map((i) => i.value), active: $('#uf-active', root).checked };
+      const p = { name: $('#uf-name', root).value.trim(), crew: st.crew, role: 'FO', area_pic: $$('.uf-area:checked', root).map((i) => i.value), active: $('#uf-active', root).checked };
       try {
         if (isNew) { p.id_badge = $('#uf-badge', root).value.trim(); p.username = p.id_badge; if (!p.name || !p.id_badge) throw new Error('Nama dan ID badge wajib diisi'); await Api.users.create(p); }
         else { p.user_id = u.user_id; await Api.users.update(p); }
@@ -423,7 +432,7 @@
     if (sub) {
       const dl = $('#btn-dl-pdf'), dla = $('#btn-dl-all'), ro = $('#btn-reopen');
       if (dl) dl.onclick = async () => { const { report } = await Api.reports.get(sub); await PdfExporter.download([specFromReport(report)]); U.toast('PDF diunduh', 'ok'); };
-      if (dla) dla.onclick = async () => { const { report } = await Api.reports.get(sub); const specs = []; for (const a of ['FSF', 'FCF', 'GH']) { const s = await Api.reports.slotInfo({ area: a, date: report.report_date, shift: report.shift }); specs.push({ area: a, awal: s.awalSubmitted, akhir: s.akhirSubmitted }); } await PdfExporter.download(specs); U.toast('PDF gabungan diunduh', 'ok'); };
+      if (dla) dla.onclick = async () => { try { const { report } = await Api.reports.get(sub); const r = await Api.reports.forPdf({ mode: 'combined', date: report.report_date, shift: report.shift }); await PdfExporter.download(r.specs || []); U.toast('PDF gabungan diunduh', 'ok'); } catch (e) { U.toast(e.message, 'err'); } };
       if (ro) ro.onclick = async () => { const reason = prompt('Alasan reopen:'); if (reason === null) return; try { await Api.reports.reopen({ report_id: sub, reason }); U.toast('Laporan dibuka kembali'); App.render(); } catch (e) { U.toast(e.message, 'err'); } };
       return;
     }

@@ -46,6 +46,8 @@ var ApiRouter_ = (function () {
     'logsheet.equipment.list': true,
     'logsheet.equipment.get': true,
     'logsheet.resolve': true,
+    'shift.context': true,
+    'reports.forPdf': true,
   };
   var PUBLIC = { 'auth.login': true };
 
@@ -89,7 +91,13 @@ var ApiRouter_ = (function () {
 
   handlers['users.list'] = function (db, u) {
     Auth_.needRole(u, 'ADMIN');
-    return { users: db.users.map(Auth_.pubUser) };
+    var list = db.users.filter(function (x) { return x.role !== 'ADMIN'; }).map(Auth_.pubUser);
+    return { users: list };
+  };
+
+  handlers['shift.context'] = function () {
+    var c = Shift_.context(new Date());
+    return { shift: c.shift, workDate: c.workDate, clockDate: c.clockDate, hours: c.hours };
   };
 
   handlers['logsheet.areas.list'] = function (db) {
@@ -150,8 +158,9 @@ var ApiRouter_ = (function () {
       equipment_id: eqId, area_id: p.area_id, name: String(p.name).trim(),
       section_code: String(p.section_code || '').trim(), sort: Number(p.sort) || 0,
       active: p.active !== false, parameters: p.parameters || [],
-      qr_token: Logsheet_.eqToken(eqId), created_at: nowIso(),
+      qr_token: '', created_at: nowIso(),
     };
+    rec.qr_token = Logsheet_.eqToken(eqId);
     db.logsheet_equipment = db.logsheet_equipment || [];
     db.logsheet_equipment.push(rec);
     Db_.audit('logsheet.equipment.create', cur.name, 'logsheet_eq', eqId, rec.name);
@@ -201,6 +210,35 @@ var ApiRouter_ = (function () {
     u.password = p.new_password || 'trial'; u.must_change_password = true;
     Db_.audit('users.resetPassword', cur.name, 'user', u.user_id, '');
     return { user: Auth_.pubUser(u) };
+  };
+  handlers['users.delete'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    var u = db.users.find(function (x) { return x.user_id === p.user_id; });
+    if (!u) throw new Error('User tidak ditemukan');
+    if (u.role === 'ADMIN') throw new Error('Tidak dapat menghapus akun admin');
+    if (String(u.username || '').toLowerCase() === 'trial') throw new Error('Akun FO trial default tidak dapat dihapus');
+    db.users = db.users.filter(function (x) { return x.user_id !== p.user_id; });
+    Db_.deleteEntity(Config_.SHEETS.USERS, p.user_id);
+    Db_.audit('users.delete', cur.name, 'user', u.user_id, '');
+    return {};
+  };
+
+  handlers['reports.forPdf'] = function (db, u, p) {
+    var date = String(p.date || '');
+    var shift = String(p.shift || '').toUpperCase();
+    if (!date || !shift) throw new Error('Tanggal dan shift wajib');
+    var areas = [];
+    if (p.area) areas = [String(p.area).toUpperCase()];
+    else if (p.mode === 'combined' || !p.areas) areas = ['FSF', 'FCF', 'GH'];
+    else areas = (p.areas || []).map(function (a) { return String(a).toUpperCase(); });
+    var specs = [];
+    areas.forEach(function (area) {
+      var slot = handlers['reports.slotInfo'](db, u, { area: area, date: date, shift: shift });
+      specs.push({ area: area, awal: slot.awalSubmitted, akhir: slot.akhirSubmitted });
+    });
+    var hasData = specs.some(function (s) { return s.awal || s.akhir; });
+    if (!hasData) throw new Error('Tidak ada data inspeksi untuk tanggal ' + date + ' shift ' + shift + '.');
+    return { specs: specs, date: date, shift: shift };
   };
 
   handlers['reports.slotInfo'] = function (db, u, p) {
@@ -256,6 +294,9 @@ var ApiRouter_ = (function () {
     return { report: r };
   };
   handlers['reports.create'] = function (db, cur, p) {
+    if (cur.role === 'FO' && typeof Shift_ !== 'undefined') {
+      Shift_.assertFoSession(cur, p.date, p.shift);
+    }
     var eqId = p.equipment_id || null;
     var areaCode = String(p.area || '').toUpperCase();
     var tplSnap = null;
@@ -331,6 +372,11 @@ var ApiRouter_ = (function () {
     db.draft_versions[r.report_id].push({ version: (r.version || 0) + 1, saved_at: r.updated_at, saved_by: cur.name, values: JSON.parse(JSON.stringify(r.values || {})), notes: JSON.parse(JSON.stringify(r.notes || {})), kind: 'SUBMIT' });
     r.version = (r.version || 0) + 1;
     Db_.audit('reports.submit', cur.name, 'report', r.report_id, '');
+    try {
+      if (typeof InspectionExport_ !== 'undefined') InspectionExport_.syncReport(db, r);
+    } catch (e) {
+      Db_.audit('reports.submit.exportError', cur.name, 'report', r.report_id, String(e && e.message || e));
+    }
     return { report: r };
   };
   handlers['reports.reopen'] = function (db, cur, p) {
@@ -338,6 +384,9 @@ var ApiRouter_ = (function () {
     var r = db.reports.find(function (x) { return x.report_id === p.report_id; });
     if (!r) throw new Error('Laporan tidak ditemukan');
     r.status = 'REOPENED'; r.reopen_reason = p.reason || ''; r.reopened_by = cur.name; r.updated_at = nowIso();
+    try {
+      if (typeof InspectionExport_ !== 'undefined') InspectionExport_.purge(r.report_id);
+    } catch (e) {}
     Db_.audit('reports.reopen', cur.name, 'report', r.report_id, p.reason || '');
     return { report: r };
   };

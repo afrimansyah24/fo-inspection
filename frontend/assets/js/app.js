@@ -23,16 +23,19 @@
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
   ];
 
-  App.navForRole = (u) => {
-    const items = App.nav.slice();
-    if (u && u.role === 'ADMIN') {
-      const i = items.findIndex((n) => n.route === 'settings');
-      items.splice(i >= 0 ? i : items.length, 0, { route: 'logsheet', label: 'Kelola Logsheet', icon: 'list' });
-    }
-    return items;
-  };
+  const ADMIN_NAV = [
+    { route: 'dashboard', label: 'Beranda', icon: 'home' },
+    { route: 'logsheet', label: 'Kelola Logsheet', icon: 'list' },
+    { route: 'foAccounts', label: 'Kelola Akun FO', icon: 'user' },
+    { route: 'pdf', label: 'Download PDF', icon: 'download' },
+    { route: 'settings', label: 'Pengaturan', icon: 'settings' },
+  ];
+  // Admin tidak melakukan inspeksi: tidak ada menu Mulai Inspeksi / Laporan / Finding / Maintenance / Shutdown.
+  App.navForRole = (u) => (u && u.role === 'ADMIN') ? ADMIN_NAV.slice() : App.nav.slice();
 
   App.isAdmin = () => App.state.user && App.state.user.role === 'ADMIN';
+  const ADMIN_ONLY_ROUTES = ['logsheet', 'foAccounts'];
+  const ADMIN_BLOCKED_ROUTES = ['start', 'form', 'reports', 'findings', 'maintenance', 'shutdown', 'ticket'];
 
   // ---------- routing ----------
   App.parseHash = () => {
@@ -128,8 +131,8 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
         </form>
-        <div class="demo-hint">Akun trial: <b class="mono">admin</b> / <b class="mono">trial</b> (Site Admin) · <b class="mono">trial</b> / <b class="mono">trial</b> (Admin operasi) · <b class="mono">10700300</b> / <b class="mono">trial</b> (FO) · <b class="mono">trial.maint</b> / <b class="mono">trial</b> (Maintenance)</div>
-        <div class="flex justify-between small muted mt-16"><span>Wajib ganti password saat login pertama.</span><span class="mono">v1.3 · PWA Ready</span></div>
+        <div class="demo-hint">Akun default: Admin <b class="mono">admin</b> / <b class="mono">admin</b> (kelola logsheet &amp; akun FO) · Field Operator <b class="mono">trial</b> / <b class="mono">trial</b> (inspeksi)</div>
+        <div class="flex justify-between small muted mt-16"><span>Wajib ganti password saat login pertama.</span><span class="mono">v1.3.1 · PWA Ready</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#login-form').onsubmit = async (e) => {
@@ -138,6 +141,7 @@
       try {
         const u = await Api.login($('#lg-user').value.trim(), $('#lg-pass').value);
         App.state.user = u;
+        await U.syncShiftContext(true);
         if (u.must_change_password) { App.go('#/settings?pw=1'); } else App.go('#/dashboard');
         await App.boot();
         await App.render();
@@ -157,8 +161,13 @@
     const { route, sub, sub2, params } = App.parseHash();
     App.state.route = route; App.state.params = params; App.state.sub = sub; App.state.sub2 = sub2;
     if (route === 'login' || !App.state.user) { App.renderLogin(); return; }
-    if (route === 'logsheet' && !App.isAdmin()) {
-      U.toast('Hanya admin yang dapat kelola logsheet.', 'err');
+    if (ADMIN_ONLY_ROUTES.indexOf(route) >= 0 && !App.isAdmin()) {
+      U.toast('Menu ini hanya untuk admin.', 'err');
+      App.go('#/dashboard');
+      return;
+    }
+    if (ADMIN_BLOCKED_ROUTES.indexOf(route) >= 0 && App.isAdmin()) {
+      U.toast('Akun admin tidak mengerjakan inspeksi. Gunakan menu Kelola Logsheet / Kelola Akun FO.', 'err');
       App.go('#/dashboard');
       return;
     }
@@ -185,8 +194,8 @@
       : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img src="assets/img/logo-amman.svg" width="30" height="30" alt="Amman"><div class="grow"><b style="font-family:var(--font-head);font-size:14px">AMMAN FO</b><div class="small muted">${esc(App.state.user.name.split(' ')[0])} · ${App.state.user.crew ? 'Grup ' + esc(App.state.user.crew) : esc(U.roleLabel[App.state.user.role])}</div></div>`}</div>` + html;
     // bottom tabs (not on form/ticket deep views)
     let bt = $('#bottom-tabs'); if (!bt) { bt = h('<nav class="bottom-tabs" id="bottom-tabs"></nav>'); document.body.appendChild(bt); }
-    bt.innerHTML = bottomTabs(route); bt.style.display = isSub ? 'none' : '';
-    if (isSub) main.classList.remove('has-bottom-tabs');
+    bt.innerHTML = bottomTabs(route); bt.style.display = (isSub || App.isAdmin()) ? 'none' : '';
+    if (isSub || App.isAdmin()) main.classList.remove('has-bottom-tabs');
     const db = $('#btn-drawer'); if (db) db.onclick = openDrawer;
     const back = main.querySelector('[data-act="back"]'); if (back) back.onclick = () => history.length > 1 ? history.back() : App.go('#/dashboard');
     window.scrollTo(0, 0);
@@ -200,7 +209,7 @@
   App.views.dashboard = async () => {
     const u = App.state.user; const s = App.state.summary || await Api.dashboard.summary();
     const hour = new Date().getHours(); const greet = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 19 ? 'Selamat Sore' : 'Selamat Malam';
-    const c = s.kpi; const shift = U.currentShift(); const today = U.todayStr();
+    const c = s.kpi; const shift = U.currentShift(); const today = U.shiftWorkDate();
     const st = c.statuses || {};
     const picAreas = (u.area_pic && u.area_pic.length) ? u.area_pic : ['FSF', 'FCF', 'GH'];
     const areaCards = picAreas.map((a) => {
@@ -295,8 +304,9 @@
 
   // ---------- start inspection (scan QR) ----------
   App.views.start = async (params) => {
+    await U.syncShiftContext();
     const st = App.state.start || (App.state.start = {
-      date: U.todayStr(),
+      date: U.shiftWorkDate(),
       shift: U.currentShift(),
       type: 'AWAL',
       tokenInput: '',
@@ -305,6 +315,13 @@
       slot: null,
       prev: null,
     });
+    // Ikuti konteks shift live server (06:00–06:00) — jika sudah ganti shift, tanggal/shift default ikut menyesuaikan.
+    const live = U._shiftCtx;
+    if (live && !st.resolved && !st._manualDate) {
+      if (st.date !== live.workDate || st.shift !== live.shift) {
+        st.date = live.workDate; st.shift = live.shift; st.slot = null; st.prev = null;
+      }
+    }
     if (params && params.qr) st.tokenInput = FOScan.normalize(params.qr);
     const hashQr = FOScan.qrFromHash && FOScan.qrFromHash();
     if (hashQr && !st.resolved && !st._hashApplied) {
@@ -423,12 +440,19 @@
     if (!st) return;
 
     $$('[data-set]').forEach((el) => el.addEventListener('click', () => {
+      if (el.dataset.set === 'shift') {
+        // Night sebelum 06:00 masih tanggal kerja sebelumnya
+        const h = new Date().getHours();
+        if (el.dataset.v === 'NIGHT' && h < 6) st.date = U.addDays(U.todayStr(), -1);
+        else if (el.dataset.v === 'DAY') st.date = U.todayStr();
+      }
       st[el.dataset.set] = el.dataset.v;
+      st._manualDate = false;
       App.render();
     }));
 
     const d = $('#st-date');
-    if (d) d.onchange = () => { st.date = d.value || U.todayStr(); App.render(); };
+    if (d) d.onchange = () => { st.date = d.value || U.shiftWorkDate(); st._manualDate = true; App.render(); };
 
     const tok = $('#st-token');
     if (tok) tok.oninput = () => { st.tokenInput = tok.value; };

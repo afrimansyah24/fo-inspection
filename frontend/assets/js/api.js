@@ -66,6 +66,7 @@
       assign: (p) => call('reports.assign', p),
       history: (p) => call('reports.history', p),
       prevRef: (p) => call('reports.prevRef', p),
+      forPdf: (p) => call('reports.forPdf', p),
     },
     findings: {
       list: (f) => call('findings.list', f || {}),
@@ -88,7 +89,9 @@
       create: (p) => call('users.create', p),
       update: (p) => call('users.update', p),
       resetPassword: (p) => call('users.resetPassword', p),
+      remove: (p) => call('users.delete', p),
     },
+    shift: { context: () => call('shift.context', {}) },
     dashboard: { summary: () => call('dashboard.summary', {}) },
     auth: { changePassword: (p) => call('auth.changePassword', p) },
     logsheet: {

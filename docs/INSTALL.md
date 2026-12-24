@@ -69,7 +69,9 @@ window.FO_CONFIG = {
 1. Buka [Google Apps Script](https://script.google.com) → **New project**.
 2. Salin semua file dari folder [`apps-script/`](../apps-script/) ke project:
    - `appsscript.json` (Project settings → tampilkan manifest, atau gunakan **clasp**)
-   - `Code.gs`, `Config.gs`, `Db.gs`, `Auth.gs`, `Photos.gs`, `ApiRouter.gs`
+   - `Code.gs`, `Config.gs`, `Db.gs`, `Auth.gs`, `Photos.gs`, `Shift.gs`, `Logsheet.gs`, `LogsheetSeed.gs`, `InspectionExport.gs`, `ApiRouter.gs`
+   - **`LogsheetSeed.gs` wajib** di project Apps Script (seed equipment FSF/FCF/GH).
+   - **Jangan menambahkan file `logsheet_seed.json` (atau `.json` lain) ke project Apps Script.** Editor menganggapnya manifes dan akan memunculkan error *Manifes tidak valid: kolom tidak diketahui: [FSF, FCF, GH]*. Artefak JSON hanya ada di repo: `tools/logsheet_seed.json` (untuk generate ulang `LogsheetSeed.gs`).
 
 **Metode clasp (disarankan jika terpasang):**
 
@@ -88,10 +90,13 @@ Di editor Apps Script, pilih fungsi **`setupDatabase`** → **Run**.
 
 - Membuat Spreadsheet **FO Inspection DB**
 - Menulis `SPREADSHEET_ID` ke Script Properties
-- Mengisi akun trial awal (Site Admin `admin`, Admin `trial`, Supervisor, Maintenance, FO contoh)
-- Membuat sheet **LogsheetAreas** / **LogsheetEquipment** dan area seed FSF / FCF / GH (token QR `FOI|area|LA-FSF`, dll.)
+- Mengisi **dua akun default saja**: Admin `admin` / `admin` (role ADMIN — hanya kelola logsheet, kelola akun FO, PDF, pengaturan; tidak ada menu inspeksi) dan Field Operator `trial` / `trial` (role FO, PIC semua area). Akun default lain dihapus otomatis oleh `seedIfEmpty`.
+- Membuat sheet **LogsheetAreas** / **LogsheetEquipment** dan area seed FSF / FCF / GH (token QR `FOI|area|LA-FSF`, dll.). Equipment seed berasal dari logsheet PDF lama dan dapat diedit/ditambah admin di menu **Kelola Logsheet**; QR per area dan per equipment dapat dicetak dari sana.
+- Membuat sheet **InspectionLog** (header 18 kolom dibuat otomatis saat submit pertama): setiap report SUBMITTED ditulis satu baris per parameter dalam urutan logsheet (tanggal, shift, jenis, area, equipment, section, item, sub, unit, tipe input, param_id, nilai, FO, badge, crew, waktu submit, report_id). Sheet ini punya header sendiri sehingga dapat difilter per tanggal/shift layaknya tampilan PDF.
 
-Setelah deploy terbaru, jalankan sekali lagi **`setupDatabase`** atau panggil API **`logsheet.seed`** (login sebagai admin) bila spreadsheet lama belum punya data logsheet.
+Setelah deploy terbaru, jalankan sekali lagi **`setupDatabase`** atau panggil API **`logsheet.seed`** (login sebagai admin) bila spreadsheet lama belum punya data logsheet. Bila spreadsheet lama sudah ada, jalankan `Db_.seedIfEmpty()` dari editor untuk merapikan akun default (admin + trial) dan mengisi logsheet.
+
+**Shift kerja:** Day 06:00–18:00, Night 18:00–06:00 (WITA, 12 jam). Shift Night yang dimulai sebelum pukul 06:00 memakai tanggal kerja hari sebelumnya. Backend menolak (`Shift_.assertFoSession`) pembuatan inspeksi FO bila shift atau tanggal tidak sesuai jam server saat itu; Night pada tanggal kerja yang sama tetap diizinkan sampai 06:00.
 
 Salin **Spreadsheet ID** dari log jika perlu backup manual.
 
@@ -177,6 +182,8 @@ Atau deploy manual dari UI **Deploy → Manage deployments → Edit → New vers
 
 | Gejala | Solusi |
 |--------|--------|
+| *Manifes tidak valid: kolom tidak diketahui [FSF, FCF, GH]* | Hapus file `logsheet_seed.json` dari project GAS. Hanya pakai `LogsheetSeed.gs`. |
+| *SyntaxError: Invalid or unexpected token* baris 2 `LogsheetSeed.gs` | Baris 2 **bukan** JSON mentah (`{"FSF":…}`). Ganti **seluruh isi** file dengan [`LogsheetSeed.gs`](../apps-script/LogsheetSeed.gs) dari repo (harus diawali `var LogsheetSeedData_ = (function () {` lalu `JSON.parse`). Jangan copy-paste hanya isi `tools/logsheet_seed.json`. Regenerate lokal: `python3 tools/export_logsheet_seed.py`. |
 | Login gagal di Pages, OK di lokal | `API_URL` kosong/salah; atau Web App belum deploy *Anyone* |
 | `SPREADSHEET_ID belum diset` | Jalankan `setupDatabase()` sekali |
 | PDF kosong / error font | Pastikan `vendor/pdf-lib.min.js` dan `assets/forms/*.pdf` ter-load (cek Network tab) |

@@ -8,7 +8,12 @@
     { v: 'number', l: 'Angka' },
     { v: 'select', l: 'Pilihan (select)' },
     { v: 'status', l: 'Status RUN/STOP' },
-    { v: 'checkbox', l: 'Checkbox' },
+    { v: 'checkbox', l: 'Checkbox (selesai / OK)' },
+    { v: 'yesno', l: 'Yes / No' },
+    { v: 'normalabnormal', l: 'Normal / Abnormal' },
+    { v: 'temp', l: 'Suhu (angka)' },
+    { v: 'pressure', l: 'Tekanan (angka)' },
+    { v: 'level', l: 'Level (angka)' },
   ];
 
   const st = { areaId: null, equipment: [] };

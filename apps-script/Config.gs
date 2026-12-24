@@ -13,6 +13,7 @@ var Config_ = (function () {
     AUDIT: 'Audit',
     LOGSHEET_AREAS: 'LogsheetAreas',
     LOGSHEET_EQUIPMENT: 'LogsheetEquipment',
+    INSPECTION_LOG: 'InspectionLog',
   };
   function spreadsheetId() {
     const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');

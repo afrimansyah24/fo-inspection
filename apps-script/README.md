@@ -10,6 +10,14 @@
 | `Auth.gs` | Token session (Cache) |
 | `Photos.gs` | Upload base64 → Drive |
 | `ApiRouter.gs` | Semua `action` API |
+| `Shift.gs` | Konteks shift 06:00–06:00, validasi FO |
+| `Logsheet.gs` | Master area/equipment/parameter + QR |
+| `LogsheetSeed.gs` | Data seed legacy FSF/FCF/GH |
+| `InspectionExport.gs` | Sheet **InspectionLog** saat submit |
+
+**Jangan upload `logsheet_seed.json` ke Apps Script** — file `.json` di root project dianggap manifes (error kolom FSF/FCF/GH). Seed sudah ada di `LogsheetSeed.gs`.
+
+**Error sintaks baris 2 di `LogsheetSeed.gs`:** biasanya isi file hanya JSON (`{"FSF":…}`) tanpa JavaScript. Salin ulang file `.gs` lengkap dari repo, atau jalankan `python3 tools/export_logsheet_seed.py` lalu `clasp push`. Baris pertama kode harus `var LogsheetSeedData_ = (function () {`, bukan `{`.
 
 ## Setup singkat
 

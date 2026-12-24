@@ -24,9 +24,30 @@
   U.fmtTime = (iso) => { const d = new Date(iso); return `${U.pad(d.getHours())}:${U.pad(d.getMinutes())}`; };
   U.nowIso = () => new Date().toISOString();
 
-  // ---------- shift ----------
-  U.SHIFT = { DAY: { label: 'Day', hours: '07:00–19:00' }, NIGHT: { label: 'Night', hours: '19:00–07:00' } };
-  U.currentShift = (d) => { d = d || new Date(); const h = d.getHours(); return (h >= 7 && h < 19) ? 'DAY' : 'NIGHT'; };
+  // ---------- shift (07:00→ diganti 06:00–06:00 / 12 jam, WITA) ----------
+  U.SHIFT = { DAY: { label: 'Day', hours: '06:00–18:00' }, NIGHT: { label: 'Night', hours: '18:00–06:00' } };
+  // konteks shift dari server (shift.context) — dipakai sebagai acuan agar sama dengan jam server
+  U._shiftCtx = null; U._shiftCtxAt = 0;
+  U.setShiftContext = (ctx) => { if (ctx && ctx.shift) { U._shiftCtx = ctx; U._shiftCtxAt = Date.now(); } };
+  U.syncShiftContext = async (force) => {
+    if (!force && U._shiftCtx && (Date.now() - U._shiftCtxAt) < 60000) return U._shiftCtx;
+    try {
+      const ctx = await Api.call('shift.context', {});
+      U.setShiftContext(ctx);
+      return ctx;
+    } catch (e) { return U._shiftCtx; }
+  };
+  U.currentShift = (d) => {
+    if (!d && U._shiftCtx && (Date.now() - U._shiftCtxAt) < 60000) return U._shiftCtx.shift;
+    d = d || new Date(); const h = d.getHours(); return (h >= 6 && h < 18) ? 'DAY' : 'NIGHT';
+  };
+  // Tanggal kerja untuk shift Night yang dimulai sebelum jam 06:00 = tanggal sebelumnya.
+  U.shiftWorkDate = (d) => {
+    if (!d && U._shiftCtx && (Date.now() - U._shiftCtxAt) < 60000 && U._shiftCtx.workDate) return U._shiftCtx.workDate;
+    d = d || new Date(); const h = d.getHours();
+    if (h < 6) return U.addDays(U.todayStr(d), -1);
+    return U.todayStr(d);
+  };
   U.prevShift = (shift) => flowPrev(shift);
   function flowPrev(shift) { return shift === 'DAY' ? 'NIGHT' : 'DAY'; }
   // shift before the given (date, shift): DAY looks at NIGHT of previous date; NIGHT looks at DAY of same date
