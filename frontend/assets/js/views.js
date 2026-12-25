@@ -612,7 +612,7 @@
     const { sub } = App.parseHash();
     if (sub) {
       const dl = $('#btn-dl-pdf'), dla = $('#btn-dl-all'), ro = $('#btn-reopen');
-      if (dl) dl.onclick = async () => { const { report } = await Api.reports.get(sub); await PdfExporter.download([specFromReport(report)]); U.toast('PDF diunduh', 'ok'); };
+      if (dl) dl.onclick = async () => { const { report } = await Api.reports.get(sub); await PdfExporter.download([await specFromReport(report)]); U.toast('PDF diunduh', 'ok'); };
       if (dla) dla.onclick = async () => { try { const { report } = await Api.reports.get(sub); const r = await Api.reports.forPdf({ mode: 'combined', date: report.report_date, shift: report.shift }); await PdfExporter.download(r.specs || []); U.toast('PDF gabungan diunduh', 'ok'); } catch (e) { U.toast(e.message, 'err'); } };
       if (ro) ro.onclick = async () => { const reason = prompt('Alasan reopen:'); if (reason === null) return; try { await Api.reports.reopen({ report_id: sub, reason }); U.toast('Laporan dibuka kembali'); App.render(); } catch (e) { U.toast(e.message, 'err'); } };
       return;

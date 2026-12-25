@@ -176,8 +176,7 @@
         const u = await Api.login($('#lg-user').value.trim(), $('#lg-pass').value);
         App.state.user = u;
         await U.syncShiftContext(true);
-        const dest = u.must_change_password ? '#/settings?pw=1' : (App._postLoginHash || '#/dashboard');
-        App._postLoginHash = '';
+        const dest = u.must_change_password ? '#/settings?pw=1' : '#/dashboard';
         App.go(dest);
         await App.boot();
         await App.render();
@@ -277,7 +276,6 @@
     const { route, sub, sub2, params } = App.parseHash();
     App.state.route = route; App.state.params = params; App.state.sub = sub; App.state.sub2 = sub2;
     if (route === 'login' || !App.state.user) {
-      if (!App.state.user && route !== 'login') App._postLoginHash = location.hash || '#/dashboard';
       App.renderLogin();
       return;
     }
@@ -904,11 +902,14 @@
       try { await Api.reports.deleteDraft({ report_id: el.dataset.id }); U.toast('Draft dihapus'); App.render(); } catch (e) { U.toast(e.message, 'err'); }
     }));
     $$('[data-act="download-one"]').forEach((el) => el.addEventListener('click', async () => {
-      try { const { report } = await Api.reports.get(el.dataset.id); await PdfExporter.download([specFromReport(report)], { single: true }); U.toast('PDF diunduh', 'ok'); } catch (e) { U.toast(e.message, 'err'); }
+      try { const spec = await specFromReport({ report_id: el.dataset.id }); await PdfExporter.download([spec], { single: true }); U.toast('PDF diunduh', 'ok'); } catch (e) { U.toast(e.message, 'err'); }
     }));
   };
 
-  window.specFromReport = (r) => ({ area: r.area, awal: r.inspection_type === 'AWAL' ? r : null, akhir: r.inspection_type === 'AKHIR' ? r : null });
+  window.specFromReport = async (r) => {
+    if (r && r.report_id) return Api.reports.pdfSpec({ report_id: r.report_id });
+    return { area: r.area, awal: r.inspection_type === 'AWAL' ? r : null, akhir: r.inspection_type === 'AKHIR' ? r : null };
+  };
 
   // boot
   (async function boot() {

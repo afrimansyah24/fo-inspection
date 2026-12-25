@@ -399,7 +399,7 @@
     $$('[data-act="save"]').forEach((b) => b.onclick = () => saveDraft(false));
     $$('[data-act="submit"]').forEach((b) => b.onclick = () => submitReport());
     $$('[data-act="reopen"]').forEach((b) => b.onclick = async () => { const reason = prompt('Alasan reopen laporan:'); if (reason === null) return; try { await Api.reports.reopen({ report_id: report.report_id, reason }); U.toast('Laporan dibuka kembali'); App.render(); } catch (e) { U.toast(e.message, 'err'); } });
-    $$('[data-act="download"]').forEach((b) => b.onclick = async () => { try { await PdfExporter.download([specFromReport(report)]); U.toast('PDF diunduh', 'ok'); } catch (e) { U.toast(e.message, 'err'); } });
+    $$('[data-act="download"]').forEach((b) => b.onclick = async () => { try { await PdfExporter.download([await specFromReport(report)]); U.toast('PDF diunduh', 'ok'); } catch (e) { U.toast(e.message, 'err'); } });
 
     // user changed section pill → save last_section silently
     const secPills = $$('.sec-pill'); secPills.forEach((p) => p.addEventListener('click', () => { if (ctx.canEdit) saveDraft(true); }));

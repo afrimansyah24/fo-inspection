@@ -65,6 +65,7 @@
       history: (p) => call('reports.history', p),
       prevRef: (p) => call('reports.prevRef', p),
       forPdf: (p) => call('reports.forPdf', p),
+      pdfSpec: (p) => call('reports.pdfSpec', p),
     },
     workbook: {
       data: (p) => call('workbook.data', p),

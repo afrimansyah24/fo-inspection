@@ -5,6 +5,41 @@ var ApiRouter_ = (function () {
     var eq = equipmentId ? equipmentId : '_area_';
     return area + '|' + eq + '|' + date + '|' + shift + '|' + type;
   }
+  /** Gabungkan banyak laporan submitted (per equipment) jadi satu objek nilai untuk PDF / Excel. */
+  function mergeReportValues_(reports) {
+    if (!reports || !reports.length) return null;
+    var sorted = reports.slice().sort(function (a, b) {
+      return String(a.submitted_at || a.updated_at || '').localeCompare(String(b.submitted_at || b.updated_at || ''));
+    });
+    var base = sorted[sorted.length - 1];
+    var values = {};
+    var notes = {};
+    sorted.forEach(function (r) {
+      Object.keys(r.values || {}).forEach(function (k) {
+        var v = r.values[k];
+        if (v !== undefined && v !== null && v !== '') values[k] = v;
+      });
+      Object.keys(r.notes || {}).forEach(function (k) {
+        if (r.notes[k]) notes[k] = r.notes[k];
+      });
+    });
+    var out = Object.assign({}, base, { values: values, notes: notes });
+    if (reports.length > 1) {
+      out.equipment_name = 'Gabungan ' + reports.length + ' inspeksi';
+      out.equipment_id = '';
+      out._merged_report_ids = sorted.map(function (r) { return r.report_id; });
+    }
+    return out;
+  }
+  /** Satu lembar PDF per area: nilai Awal/Akhir digabung dari semua laporan submitted (peralatan) shift itu. */
+  function shiftAreaPdfSpec_(db, area, date, shift) {
+    var sub = db.reports.filter(function (r) {
+      return r.area === area && r.report_date === date && r.shift === shift && r.status === 'SUBMITTED';
+    });
+    var awal = mergeReportValues_(sub.filter(function (r) { return r.inspection_type === 'AWAL'; }));
+    var akhir = mergeReportValues_(sub.filter(function (r) { return r.inspection_type === 'AKHIR'; }));
+    return { area: area, awal: awal, akhir: akhir };
+  }
   function tickNum(prefix, list, idField) {
     var max = 0;
     list.forEach(function (x) {
@@ -111,6 +146,7 @@ var ApiRouter_ = (function () {
     'logsheet.resolve': true,
     'shift.context': true,
     'reports.forPdf': true,
+    'reports.pdfSpec': true,
     'workbook.data': true,
     'settings.get': true,
     'cro.notifications': true,
@@ -299,8 +335,7 @@ var ApiRouter_ = (function () {
     else areas = (p.areas || []).map(function (a) { return String(a).toUpperCase(); });
     var specs = [];
     areas.forEach(function (area) {
-      var slot = handlers['reports.slotInfo'](db, u, { area: area, date: date, shift: shift });
-      specs.push({ area: area, awal: slot.awalSubmitted, akhir: slot.akhirSubmitted });
+      specs.push(shiftAreaPdfSpec_(db, area, date, shift));
     });
     var hasData = specs.some(function (s) { return s.awal || s.akhir; });
     if (!hasData) throw new Error('Tidak ada data inspeksi untuk tanggal ' + date + ' shift ' + shift + '.');
@@ -331,19 +366,41 @@ var ApiRouter_ = (function () {
     return r;
   };
 
+  function slotInfoMeta_(db, u, r) {
+    var meta = Object.assign({}, r, { mine: r.fo_user_id === u.user_id });
+    delete meta.values;
+    delete meta.notes;
+    return meta;
+  }
+
   handlers['reports.slotInfo'] = function (db, u, p) {
     var list = db.reports.filter(function (r) { return r.area === p.area && r.report_date === p.date && r.shift === p.shift; });
     if (p.equipment_id) list = list.filter(function (r) { return r.equipment_id === p.equipment_id; });
     var res = { awalSubmitted: null, akhirSubmitted: null, awalDraft: null, akhirDraft: null };
+    if (!p.equipment_id) {
+      var sub = list.filter(function (r) { return r.status === 'SUBMITTED'; });
+      var awalMerged = mergeReportValues_(sub.filter(function (r) { return r.inspection_type === 'AWAL'; }));
+      var akhirMerged = mergeReportValues_(sub.filter(function (r) { return r.inspection_type === 'AKHIR'; }));
+      if (awalMerged) res.awalSubmitted = slotInfoMeta_(db, u, awalMerged);
+      if (akhirMerged) res.akhirSubmitted = slotInfoMeta_(db, u, akhirMerged);
+    }
     list.forEach(function (r) {
-      var meta = Object.assign({}, r, { mine: r.fo_user_id === u.user_id });
+      var meta = slotInfoMeta_(db, u, r);
       if (r.status === 'SUBMITTED') {
-        if (r.inspection_type === 'AWAL') res.awalSubmitted = meta; else res.akhirSubmitted = meta;
+        if (p.equipment_id) {
+          if (r.inspection_type === 'AWAL') res.awalSubmitted = meta; else res.akhirSubmitted = meta;
+        }
       } else if (r.status === 'DRAFT' || r.status === 'REOPENED') {
         if (r.inspection_type === 'AWAL') res.awalDraft = meta; else res.akhirDraft = meta;
       }
     });
     return res;
+  };
+
+  handlers['reports.pdfSpec'] = function (db, u, p) {
+    var r = db.reports.find(function (x) { return x.report_id === p.report_id; });
+    if (!r) throw new Error('Laporan tidak ditemukan');
+    return shiftAreaPdfSpec_(db, r.area, r.report_date, r.shift);
   };
   handlers['reports.list'] = function (db, u, f) {
     f = f || {};
