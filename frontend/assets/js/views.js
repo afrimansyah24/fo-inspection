@@ -273,7 +273,8 @@
         <button class="btn btn-gold btn-block mt-12" id="tk-save" data-ticket-id="${esc(t.ticket_id)}">${icon('check')} Simpan Update</button></div>`;
     const croForm = `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('wrench', 15)} Update Tiket (CRO)</div>
         <div class="grid g-2 mt-12" style="gap:10px"><div class="field"><label>Discipline</label><select class="input" id="tk-disc"><option value="">— pilih —</option><option value="Mechanic" ${(t.maintenance_discipline || '') === 'Mechanic' ? 'selected' : ''}>Mechanic</option><option value="Instrument" ${(t.maintenance_discipline || '') === 'Instrument' ? 'selected' : ''}>Instrument</option><option value="Electric" ${(t.maintenance_discipline || '') === 'Electric' ? 'selected' : ''}>Electric</option></select></div><div class="field"><label>No. notifikasi SAP</label><input class="input mono" id="tk-sap" value="${esc(t.sap_notification_no || '')}" placeholder="Nomor SAP"></input></div></div>
-        <div class="flex gap-8 flex-wrap mt-8"><button type="button" class="btn btn-soft btn-sm" id="tk-copy-desc">${icon('clipboard', 14)} Salin deskripsi finding</button><button type="button" class="btn btn-soft btn-sm" id="tk-wa" style="background:#25D366;color:#fff;border-color:#1da851">${icon('message', 14)} WhatsApp Grup</button></div>
+        <div class="flex gap-8 flex-wrap mt-8"><button type="button" class="btn btn-soft btn-sm" id="tk-copy-desc">${icon('clipboard', 14)} Salin deskripsi finding</button><button type="button" class="btn btn-soft btn-sm" id="tk-wa" style="background:#25D366;color:#fff;border-color:#1da851">${icon('message', 14)} Bagikan ke WhatsApp</button></div>
+        <div class="small muted mt-4">Di HP: teks dan foto finding ikut lewat menu Bagikan. Di desktop: pesan disalin, lalu buka grup.</div>
         <div class="field mt-12"><label>Status</label><div class="seg" id="tk-status">${statusOpts.map((s) => `<button type="button" class="${t.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
         <div class="field"><label>Progress: <b class="mono" id="tk-pct">${t.progress || 0}%</b></label><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" id="tk-range" class="w-full" style="width:100%;accent-color:var(--gold-deep)"></div>
         <div class="grid g-2" style="gap:10px"><div class="field"><label>PIC Maintenance</label><input class="input" id="tk-pic" value="${esc(t.pic_maintenance || '')}"></div><div class="field"><label>Tindak lanjut / catatan</label><input class="input" id="tk-note" placeholder="Contoh: bearing diganti, uji getaran OK"></div></div>
@@ -340,8 +341,12 @@
       try { await navigator.clipboard.writeText(text); U.toast(text ? 'Deskripsi disalin' : 'Tidak ada deskripsi', text ? 'ok' : 'err'); } catch (e) { U.toast('Gagal menyalin', 'err'); }
     };
     const waBtn = $('#tk-wa'); if (waBtn) waBtn.onclick = async () => {
+      const ticketId = ($('#tk-save') && $('#tk-save').dataset.ticketId) || App.parseHash().sub;
+      const prevLabel = waBtn.innerHTML;
+      waBtn.disabled = true;
+      waBtn.textContent = 'Menyiapkan…';
       try {
-        const st = await Api.settings.get();
+        const [st, tdata] = await Promise.all([Api.settings.get(), Api.maintenance.get(ticketId)]);
         const link = (st.settings && st.settings.wa_group_link) || '';
         const tpl = (st.settings && st.settings.wa_message_template) || '';
         const disc = ($('#tk-disc') && $('#tk-disc').value) || 'Mechanic';
@@ -349,12 +354,20 @@
         const descEl = $('#finding-desc');
         const description = descEl ? descEl.textContent.trim() : '';
         const message = ($('#tk-note') && $('#tk-note').value.trim()) || '';
-        const body = (tpl || 'Dear {discipline},\n\n{message}\n\n{description}\n\nNO: {sap_no}\nPIC:\n\n@\n\ncc:')
-          .replace(/\{discipline\}/g, disc).replace(/\{message\}/g, message).replace(/\{description\}/g, description).replace(/\{sap_no\}/g, sap);
-        await navigator.clipboard.writeText(body);
-        if (link) window.open(link, '_blank', 'noopener');
-        U.toast(link ? 'Pesan disalin — tempel di grup WhatsApp' : 'Pesan disalin. Atur link grup di Pengaturan (admin).', 'ok');
+        const body = U.waFillTemplate(tpl, { discipline: disc, message, description, sap_no: sap });
+        const photos = U.uniquePhotos([(tdata.finding && tdata.finding.photos) || [], (tdata.ticket && tdata.ticket.photos) || []]);
+        const r = await U.shareWaTicket({ text: body, photos, groupLink: link });
+        if (r.mode === 'cancel') return;
+        if (r.mode === 'share' || r.mode === 'share-files') {
+          const n = r.files ? ` · ${r.files} foto` : '';
+          U.toast(`Pilih WhatsApp, lalu grup${n}`, 'ok');
+        } else {
+          let msg = link ? 'Pesan disalin — tempel di grup WhatsApp' : 'Pesan disalin. Atur link grup di Pengaturan (admin).';
+          if (photos.length && !r.files) msg += ' · Foto tidak terunduh; lampirkan manual dari panel Foto.';
+          U.toast(msg, link ? 'ok' : (photos.length ? 'err' : 'ok'));
+        }
       } catch (e) { U.toast(e.message || 'Gagal menyiapkan pesan WA', 'err'); }
+      finally { waBtn.disabled = false; waBtn.innerHTML = prevLabel; }
     };
     const shLink = $('[data-act="open-shutdown-by-ticket"]'); if (shLink) shLink.onclick = async () => { const s = await Api.shutdown.list({}); const it = (s.items || []).find((x) => x.ticket_id === shLink.dataset.id); if (it) App.go('#/shutdown/' + it.shutdown_id); else U.toast('Item shutdown belum ada', 'err'); };
   };
@@ -530,7 +543,7 @@
     } else if (settingsTab === 'wa') {
       const st = await Api.settings.get();
       const s = (st && st.settings) || {};
-      body = `<div class="glass card" style="max-width:640px"><div class="card-title">Grup WhatsApp CRO</div><div class="small muted">Link undangan grup WA. Tombol WhatsApp pada tiket menyalin pesan lalu membuka link ini.</div>
+      body = `<div class="glass card" style="max-width:640px"><div class="card-title">Grup WhatsApp CRO</div><div class="small muted">Link undangan grup (fallback desktop). Di HP, tombol <b>Bagikan ke WhatsApp</b> pada tiket membuka menu Bagikan sistem dengan teks + foto finding (maks. 5); pilih WhatsApp lalu grup, lalu Kirim.</div>
         <div class="field mt-12"><label>Link grup WhatsApp</label><input class="input" id="wa-link" value="${esc(s.wa_group_link || '')}" placeholder="https://chat.whatsapp.com/..."></div>
         <div class="field"><label>Format pesan ({discipline}, {message}, {description}, {sap_no})</label><textarea class="input" id="wa-tpl" rows="10" style="resize:vertical;font-family:var(--font-mono,monospace);font-size:12px">${esc(s.wa_message_template || '')}</textarea></div>
         <button class="btn btn-gold mt-12" id="wa-save">${icon('check')} Simpan</button></div>`;

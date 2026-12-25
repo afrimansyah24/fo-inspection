@@ -204,6 +204,122 @@
   };
   U.photoImgAttrs = 'referrerpolicy="no-referrer" loading="lazy" decoding="async"';
 
+  U.waFillTemplate = (tpl, vars) => {
+    const t = tpl || 'Dear {discipline},\n\n{message}\n\n{description}\n\nNO: {sap_no}\nPIC:\n\n@\n\ncc:';
+    const v = vars || {};
+    return t
+      .replace(/\{discipline\}/g, v.discipline || '')
+      .replace(/\{message\}/g, v.message || '')
+      .replace(/\{description\}/g, v.description || '')
+      .replace(/\{sap_no\}/g, v.sap_no || '');
+  };
+
+  U.uniquePhotos = (lists) => {
+    const out = [];
+    const seen = new Set();
+    (lists || []).forEach((list) => {
+      (list || []).forEach((p) => {
+        if (!p) return;
+        const id = p.photo_id || U.drivePhotoId(p) || U.photoUrl(p);
+        if (!id || seen.has(id)) return;
+        seen.add(id);
+        out.push(p);
+      });
+    });
+    return out;
+  };
+
+  U.copyText = async (text) => {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  };
+
+  U.photoToFile = async (p, idx, prefix) => {
+    const url = U.photoUrl(p);
+    if (!url) return null;
+    const name = `${prefix || 'foto'}-${idx + 1}.jpg`;
+    try {
+      if (url.startsWith('data:')) {
+        const res = await fetch(url);
+        const blob = await res.blob();
+        return new File([blob], name, { type: blob.type || 'image/jpeg' });
+      }
+      const fid = U.drivePhotoId(p);
+      const tryUrls = fid
+        ? [`https://drive.google.com/uc?export=download&id=${encodeURIComponent(fid)}`, url]
+        : [url];
+      for (const u of tryUrls) {
+        try {
+          const res = await fetch(u, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
+          if (!res.ok) continue;
+          const blob = await res.blob();
+          if (!blob.size) continue;
+          const type = blob.type || 'image/jpeg';
+          if (!type.startsWith('image/')) continue;
+          return new File([blob], name, { type });
+        } catch (e) { /* coba URL berikutnya */ }
+      }
+    } catch (e) { /* */ }
+    return null;
+  };
+
+  U.photosToShareFiles = async (photos, max) => {
+    const limit = max == null ? 5 : max;
+    const files = [];
+    for (let i = 0; i < Math.min((photos || []).length, limit); i++) {
+      const f = await U.photoToFile(photos[i], i, 'finding');
+      if (f) files.push(f);
+    }
+    return files;
+  };
+
+  /** Bagikan teks (+ foto jika didukung). Fallback: salin + buka link grup. */
+  U.shareWaTicket = async ({ text, photos, groupLink }) => {
+    const body = text || '';
+    const files = (photos && photos.length) ? await U.photosToShareFiles(photos, 5) : [];
+    const canShare = typeof navigator.share === 'function';
+    if (canShare) {
+      const withText = { title: 'FO Inspection', text: body };
+      const withFiles = files.length ? Object.assign({ files }, body ? { text: body } : {}) : null;
+      try {
+        if (withFiles && navigator.canShare && navigator.canShare(withFiles)) {
+          await navigator.share(withFiles);
+          return { mode: 'share', files: files.length };
+        }
+        if (withFiles && navigator.canShare && navigator.canShare({ files })) {
+          await navigator.share({ files });
+          if (body) await U.copyText(body).catch(() => {});
+          return { mode: 'share-files', files: files.length };
+        }
+        if (navigator.canShare && navigator.canShare(withText)) {
+          await navigator.share(withText);
+          return { mode: 'share', files: 0 };
+        }
+        if (!navigator.canShare) {
+          await navigator.share(withText);
+          return { mode: 'share', files: 0 };
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') return { mode: 'cancel' };
+      }
+    }
+    await U.copyText(body);
+    if (groupLink) window.open(groupLink, '_blank', 'noopener');
+    return { mode: 'clipboard', files: 0, photosSkipped: files.length < (photos || []).length };
+  };
+
   // ---------- report value helpers ----------
   // A leaf is either the row itself or one of its subrows.
   U.leavesOfGroup = (g) => {
