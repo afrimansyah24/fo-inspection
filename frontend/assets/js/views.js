@@ -11,6 +11,20 @@
     const u = App.state.user;
     return !!(u && u.role === 'FO' && t && String(t.reporter_user_id || '') === String(u.user_id || ''));
   };
+  const canMoveToShutdown = (t) => {
+    const u = App.state.user;
+    if (!u || !t) return false;
+    if (['FO', 'CRO', 'ADMIN', 'MAINTENANCE'].indexOf(u.role) < 0) return false;
+    return ['OPEN', 'IN_PROGRESS', 'POSTPONED'].indexOf(t.status) >= 0;
+  };
+  const canAddManualMaint = () => {
+    const r = App.state.user && App.state.user.role;
+    return r === 'FO' || r === 'CRO' || r === 'ADMIN';
+  };
+  const canAddShutdownManual = () => {
+    const r = App.state.user && App.state.user.role;
+    return r === 'CRO' || r === 'ADMIN';
+  };
   function ticketEquipLabel(t) {
     if (!t) return '—';
     if (t.equipment_name) return t.equipment_name;
@@ -20,7 +34,7 @@
   };
   const FO_FILTER_AREA = { key: 'area', label: 'Area kerja', type: 'segment', empty: '', options: [{ v: '', l: 'Semua' }, { v: 'FSF', l: 'FSF' }, { v: 'FCF', l: 'FCF' }, { v: 'GH', l: 'GH' }] };
   const FO_FILTER_CREW = { key: 'crew', label: 'Grup', type: 'segment', empty: '', options: [{ v: '', l: 'Semua' }, { v: 'A', l: 'A' }, { v: 'B', l: 'B' }, { v: 'C', l: 'C' }] };
-  const FO_FILTER_STATUS_MAINT = { key: 'status', label: 'Status', type: 'select', empty: '', options: [{ v: '', l: 'Semua status' }, { v: 'OPEN', l: 'Open' }, { v: 'IN_PROGRESS', l: 'In Progress' }, { v: 'DONE', l: 'Done' }, { v: 'POSTPONED', l: 'Postponed' }, { v: 'CANCELLED', l: 'Cancelled' }, { v: 'SHUTDOWN', l: 'Shutdown' }] };
+  const FO_FILTER_STATUS_MAINT = { key: 'status', label: 'Status', type: 'select', empty: '', options: [{ v: '', l: 'Semua (kecuali Shutdown)' }, { v: 'OPEN', l: 'Open' }, { v: 'IN_PROGRESS', l: 'In Progress' }, { v: 'DONE', l: 'Done' }, { v: 'POSTPONED', l: 'Postponed' }, { v: 'CANCELLED', l: 'Cancelled' }, { v: 'SHUTDOWN', l: 'Shutdown saja' }] };
   const FO_FILTER_STATUS_SH = { key: 'status', label: 'Status', type: 'select', empty: '', options: [{ v: '', l: 'Semua status' }, { v: 'IN_PROGRESS', l: 'In Progress' }, { v: 'DONE', l: 'Done' }, { v: 'POSTPONED', l: 'Postponed' }, { v: 'CANCELLED', l: 'Cancelled' }] };
   const FO_FILTER_DATE = { key: 'date', label: 'Tanggal', type: 'date', empty: '' };
   const FO_FILTER_SAP = { key: 'sap_no', label: 'No. notifikasi SAP', type: 'segment', empty: '', options: [{ v: '', l: 'Semua' }, { v: 'has', l: 'Sudah ada NO' }, { v: 'missing', l: 'Belum ada NO' }] };
@@ -28,15 +42,18 @@
   function areaChip(a) { return `<span class="badge ${a === 'FSF' ? 'b-soft' : a === 'FCF' ? 'b-progress' : 'b-shutdown'}">${esc(a)}</span>`; }
   function ticketRow(t, small) {
     const pc = U.progressClass(t.status);
-    return `<tr data-act="open-ticket" data-id="${esc(t.ticket_id)}" style="cursor:pointer">
-      <td><b class="mono small">${esc(t.ticket_id)}</b><div class="small muted">${esc(U.fmtDateShort(t.report_date))} · ${esc(U.curShiftLabel(t.shift))} ${esc(U.typeLabel(t.inspection_type))}</div></td>
-      <td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(ticketEquipLabel(t))}</div></td>
-      <td class="small">${esc(t.reporter_name)}<div>${U.crewBadge(t.reporter_crew)}</div></td>
-      <td>${photoThumb(t.latest_photo_id, t.photos)}</td>
-      <td>${U.statusBadge(t.status)}${t.severity ? ` ${U.sevBadge(t.severity)}` : ''}</td>
+    const moveBtn = canMoveToShutdown(t)
+      ? `<button type="button" class="btn btn-soft btn-sm" data-act="move-shutdown" data-id="${esc(t.ticket_id)}" title="Pindah ke Shutdown">${icon('power', 14)}</button>`
+      : '';
+    return `<tr data-id="${esc(t.ticket_id)}" style="cursor:pointer">
+      <td data-act="open-ticket" data-id="${esc(t.ticket_id)}"><b class="mono small">${esc(t.ticket_id)}</b><div class="small muted">${esc(U.fmtDateShort(t.report_date))} · ${esc(U.curShiftLabel(t.shift))} ${esc(U.typeLabel(t.inspection_type))}</div></td>
+      <td data-act="open-ticket" data-id="${esc(t.ticket_id)}"><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(ticketEquipLabel(t))}</div></td>
+      <td data-act="open-ticket" data-id="${esc(t.ticket_id)}" class="small">${esc(t.reporter_name)}<div>${U.crewBadge(t.reporter_crew)}</div></td>
+      <td data-act="open-ticket" data-id="${esc(t.ticket_id)}">${photoThumb(t.latest_photo_id, t.photos)}</td>
+      <td data-act="open-ticket" data-id="${esc(t.ticket_id)}">${U.statusBadge(t.status)}${t.severity ? ` ${U.sevBadge(t.severity)}` : ''}</td>
       <td class="mono small">${esc(t.sap_notification_no || '—')}</td>
       <td class="col-progress">${U.progressRow(t.progress || 0, pc)}</td>
-      <td><button class="btn btn-gold btn-sm">${foOwnsTicket(t) ? 'Progress' : 'Detail'}</button></td></tr>`;
+      <td><div class="flex gap-6 wrap"><button type="button" class="btn btn-gold btn-sm" data-act="open-ticket" data-id="${esc(t.ticket_id)}">${foOwnsTicket(t) ? 'Progress' : 'Detail'}</button>${moveBtn}</div></td></tr>`;
   }
   function photoThumb(id, photos) {
     const p = (photos || []).find((x) => x.photo_id === id) || (photos || [])[photos.length - 1];
@@ -44,6 +61,92 @@
     return `<span class="thumb" data-photo-preview="${esc(U.photoUrl(p))}"><img src="${esc(U.photoUrl(p))}" alt="foto"></span>`;
   }
   function bindPhotoPreviews(root) { $$('[data-photo-preview]', root || document).forEach((t) => t.onclick = (e) => { e.stopPropagation(); openPhotoViewer(t.dataset.photoPreview); }); }
+  async function pushManualPhotos(files, draft) {
+    for (const file of Array.from(files || [])) {
+      if (draft.photos.length >= 5) { U.toast('Maksimal 5 foto', 'err'); break; }
+      try {
+        const dataUrl = await U.compressImage(file, 1400, 0.8);
+        draft.photos.push({ photo_id: U.uid('PH'), url: dataUrl, data_url: dataUrl, caption: file.name || '' });
+      } catch (e) { U.toast(e.message, 'err'); }
+    }
+  }
+  function manualPhotoGrid(root, draft, boxId) {
+    const redraw = () => {
+      const box = $(boxId, root);
+      if (!box) return;
+      box.innerHTML = draft.photos.map((ph, i) => `<div class="photo-tile"><img src="${esc(U.photoUrl(ph))}" alt="foto"><button type="button" class="btn btn-ghost btn-sm photo-rm" data-rm-manual-ph="${i}" aria-label="Hapus">${icon('x', 14)}</button></div>`).join('');
+      $$('[data-rm-manual-ph]', box).forEach((b) => b.onclick = (ev) => { ev.preventDefault(); const idx = Number(b.dataset.rmManualPh); if (idx >= 0 && idx < draft.photos.length) { draft.photos.splice(idx, 1); redraw(); } });
+    };
+    redraw();
+    return redraw;
+  }
+  function openManualMaintModal() {
+    const draft = { photos: [], severity: 'MEDIUM', area: 'FSF' };
+    const root = Registry.overlayModal(`
+      <div class="modal-head"><div class="card-title">${icon('plus', 15)} Tambah Temuan Manual</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
+      <div class="small muted">Tiket baru tanpa logsheet — area, equipment, dan deskripsi wajib.</div>
+      <div class="field mt-12"><label>Area smelter</label><div class="seg" id="mm-area">${['FSF', 'FCF', 'GH'].map((a) => `<button type="button" class="${draft.area === a ? 'active' : ''}" data-a="${a}">${a}</button>`).join('')}</div></div>
+      <div class="field"><label>Equipment</label><input class="input" id="mm-eq" placeholder="Nama equipment / lokasi"></div>
+      <div class="field"><label>Deskripsi temuan</label><textarea class="input" id="mm-desc" rows="3" placeholder="Jelaskan kondisi…"></textarea></div>
+      <div class="field"><label>Severitas</label><div class="seg" id="mm-sev">${['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((s) => `<button type="button" class="${draft.severity === s ? 'active' : ''}" data-s="${s}">${s}</button>`).join('')}</div></div>
+      <div class="field"><label>Foto (opsional, maks. 5)</label><div class="flex gap-8 wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Kamera<input type="file" id="mm-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Galeri<input type="file" id="mm-file2" accept="image/*" hidden></label></div><div class="photo-grid mt-8" id="mm-photos"></div></div>
+      <button class="btn btn-gold btn-block mt-16" id="mm-save">${icon('check')} Simpan Tiket</button>`);
+    Registry.bindOverlayClose(root);
+    $$('#mm-area button', root).forEach((b) => b.onclick = () => { $$('#mm-area button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); draft.area = b.dataset.a; });
+    $$('#mm-sev button', root).forEach((b) => b.onclick = () => { $$('#mm-sev button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); draft.severity = b.dataset.s; });
+    const redraw = manualPhotoGrid(root, draft, '#mm-photos');
+    const onPick = async (e) => { await pushManualPhotos(e.target.files, draft); e.target.value = ''; redraw(); };
+    $('#mm-file', root).onchange = onPick; $('#mm-file2', root).onchange = onPick;
+    $('#mm-save', root).onclick = async () => {
+      const desc = ($('#mm-desc', root).value || '').trim();
+      const eq = ($('#mm-eq', root).value || '').trim();
+      if (!desc) { U.toast('Deskripsi wajib diisi', 'err'); return; }
+      try {
+        const r = await Api.maintenance.createManual({ area: draft.area, equipment_name: eq, description: desc, severity: draft.severity, photos: draft.photos });
+        App.invalidateSummary();
+        root.innerHTML = '';
+        U.toast('Tiket manual dibuat', 'ok');
+        if (r && r.ticket && r.ticket.ticket_id) App.go('#/ticket/' + r.ticket.ticket_id);
+        else App.render();
+      } catch (e) { U.toast(e.message, 'err'); }
+    };
+  }
+  function openShutdownManualModal() {
+    const draft = { photos: [], severity: 'MEDIUM', area: 'FSF' };
+    const defDate = U.addDays(U.todayStr(), 7);
+    const root = Registry.overlayModal(`
+      <div class="modal-head"><div class="card-title">${icon('power', 15)} Tambah Item Shutdown Manual</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
+      <div class="small muted">Langsung masuk antrean shutdown — untuk pekerjaan yang hanya bisa saat shutdown.</div>
+      <div class="field mt-12"><label>Area smelter</label><div class="seg" id="shm-area">${['FSF', 'FCF', 'GH'].map((a) => `<button type="button" class="${draft.area === a ? 'active' : ''}" data-a="${a}">${a}</button>`).join('')}</div></div>
+      <div class="field"><label>Equipment</label><input class="input" id="shm-eq" placeholder="Nama equipment / lokasi"></div>
+      <div class="field"><label>Deskripsi pekerjaan</label><textarea class="input" id="shm-desc" rows="3" placeholder="Jelaskan pekerjaan shutdown…"></textarea></div>
+      <div class="field"><label>Target tanggal shutdown</label><input class="input" type="date" id="shm-date" value="${esc(defDate)}"></div>
+      <div class="field"><label>Severitas</label><div class="seg" id="shm-sev">${['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((s) => `<button type="button" class="${draft.severity === s ? 'active' : ''}" data-s="${s}">${s}</button>`).join('')}</div></div>
+      <div class="field"><label>Foto (opsional, maks. 5)</label><div class="flex gap-8 wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Kamera<input type="file" id="shm-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Galeri<input type="file" id="shm-file2" accept="image/*" hidden></label></div><div class="photo-grid mt-8" id="shm-photos"></div></div>
+      <button class="btn btn-gold btn-block mt-16" id="shm-save">${icon('check')} Simpan ke Shutdown</button>`);
+    Registry.bindOverlayClose(root);
+    $$('#shm-area button', root).forEach((b) => b.onclick = () => { $$('#shm-area button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); draft.area = b.dataset.a; });
+    $$('#shm-sev button', root).forEach((b) => b.onclick = () => { $$('#shm-sev button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); draft.severity = b.dataset.s; });
+    const redraw = manualPhotoGrid(root, draft, '#shm-photos');
+    const onPick = async (e) => { await pushManualPhotos(e.target.files, draft); e.target.value = ''; redraw(); };
+    $('#shm-file', root).onchange = onPick; $('#shm-file2', root).onchange = onPick;
+    $('#shm-save', root).onclick = async () => {
+      const desc = ($('#shm-desc', root).value || '').trim();
+      const eq = ($('#shm-eq', root).value || '').trim();
+      if (!desc) { U.toast('Deskripsi wajib diisi', 'err'); return; }
+      try {
+        const r = await Api.shutdown.createManual({
+          area: draft.area, equipment_name: eq, description: desc, severity: draft.severity, photos: draft.photos,
+          target_date: ($('#shm-date', root).value || defDate),
+        });
+        App.invalidateSummary();
+        root.innerHTML = '';
+        U.toast('Item shutdown ditambahkan', 'ok');
+        if (r && r.item && r.item.shutdown_id) App.go('#/shutdown/' + r.item.shutdown_id);
+        else App.render();
+      } catch (e) { U.toast(e.message, 'err'); }
+    };
+  }
 
   // ---------- reports list ----------
   const rf = { mine: false, status: '', area: '' };
@@ -160,7 +263,8 @@
     const subtxt = isAdmin
       ? 'Daftar item shutdown — filter area, tanggal, status. Hanya baca; update progress oleh FO tim Maintenance.'
       : 'Item maintenance dikerjakan saat shutdown — lintas grup A / B / C.';
-    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${title}</h1><div class="page-sub">${subtxt}</div></div></div>
+    const addShBtn = canAddShutdownManual() ? `<div class="page-head-actions"><button type="button" class="btn btn-gold btn-sm" data-act="shutdown-manual-add">${icon('plus')} Tambah manual</button></div>` : '';
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${title}</h1><div class="page-sub">${subtxt}</div></div>${addShBtn}</div>
       <div class="glass card">
         <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(SHF_ID, shf, shFilterFields(App._logsheetAreas || []))}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID</th><th>Judul</th><th>Area / Target</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
@@ -173,6 +277,8 @@
     U.bindFilterButtons(document, SHF_ID);
     bindPhotoPreviews();
     $$('[data-act="open-shutdown"]').forEach((b) => b.onclick = () => App.go('#/shutdown/' + b.dataset.id));
+    const shAdd = $('[data-act="shutdown-manual-add"]');
+    if (shAdd) shAdd.onclick = () => openShutdownManualModal();
   };
 
   // ---------- maintenance list ----------
@@ -189,6 +295,7 @@
   }
   function applyTicketFilters(list) {
     let out = list.slice();
+    if (!mf.status) out = out.filter((x) => x.status !== 'SHUTDOWN');
     if (mf.crew) out = out.filter((x) => x.reporter_crew === mf.crew);
     if (mf.sev) out = out.filter((x) => x.severity === mf.sev);
     if (mf.logsheet_area) out = out.filter((x) => String(x.logsheet_area_id || '') === String(mf.logsheet_area));
@@ -211,7 +318,8 @@
     const tdata = await Api.maintenance.list(apiQ);
     let list = applyTicketFilters(tdata.tickets || []);
     if (isAdmin) {
-      return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Riwayat tiket finding semua tanggal — sinkron dengan upload FO. Admin hanya melihat; nomor SAP diisi CRO.</div></div></div>
+      const addMaintBtn = canAddManualMaint() ? `<div class="page-head-actions"><button type="button" class="btn btn-gold btn-sm" data-act="maint-manual-add">${icon('plus')} Tambah manual</button></div>` : '';
+      return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Riwayat tiket finding semua tanggal — sinkron dengan upload FO. Admin hanya melihat; nomor SAP diisi CRO.</div></div>${addMaintBtn}</div>
         <div class="glass card">
           <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor / SAP…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, maintFilterFields(App._logsheetAreas || []))}</div>
           <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan</th><th>Area / Pelapor</th><th>No. SAP</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
@@ -223,13 +331,21 @@
     const sdata = await Api.shutdown.list({});
     const sItems = sdata.items || [];
     const shTab = tab === 'shutdown';
+    const activeTickets = all.filter((t) => t.status !== 'SHUTDOWN');
+    const addMaintBtn = canAddManualMaint() ? `<button type="button" class="btn btn-gold btn-sm" data-act="maint-manual-add">${icon('plus')} Tambah manual</button>` : '';
     const shCards = sItems.map((sh) => `<div class="pcard" data-act="open-shutdown" data-id="${esc(sh.shutdown_id)}" style="cursor:pointer">
         <div class="flex justify-between items-center"><span class="mono small muted">${esc(sh.shutdown_id)} · ${esc(sh.ticket_id)}</span>${U.statusBadge(sh.status === 'IN_PROGRESS' ? 'IN_PROGRESS' : sh.status)}</div>
         <b class="small" style="display:block;margin-top:6px;font-family:var(--font-head)">${esc(sh.title)}</b>
         <div class="small muted">${areaChip(sh.area)} Target: ${esc(U.fmtDate(sh.target_date))} · ${esc(sh.shutdown_window || '—')} · PIC: ${esc(sh.pic_maintenance || '—')}</div>
         <div class="mt-8">${U.progressRow(sh.progress, U.progressClass(sh.status))}</div></div>`).join('');
+    const headActions = [];
+    if (addMaintBtn && !shTab) headActions.push(addMaintBtn);
+    if (canEditMaint() || isCroUser()) {
+      headActions.push(`<div class="seg seg-full"><button class="${!shTab ? 'active' : ''}" data-tab="tiket">Semua Tiket (${activeTickets.length})</button><button class="${shTab ? 'active' : ''}" data-tab="shutdown">Antrean Shutdown (${sItems.length})</button></div>`);
+    }
+    const headActionsHtml = headActions.length ? `<div class="page-head-actions flex gap-8 wrap items-center">${headActions.join('')}</div>` : '';
     return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance &amp; Shutdown</h1><div class="page-sub">Temuan dari inspeksi FO otomatis masuk di sini (lintas shift & tanggal). FO lihat nomor SAP setelah diisi CRO.</div></div>
-        ${(canEditMaint() || isCroUser()) ? `<div class="page-head-actions"><div class="seg seg-full"><button class="${!shTab ? 'active' : ''}" data-tab="tiket">Semua Tiket (${all.length})</button><button class="${shTab ? 'active' : ''}" data-tab="shutdown">Antrean Shutdown (${sItems.length})</button></div></div>` : ''}</div>
+        ${headActionsHtml}</div>
       <div class="grid g-4 kpi-grid logsheet-kpi">
         ${kpiMini('Open', cnt.OPEN, 'red')}${kpiMini('In Progress', cnt.IN_PROGRESS, 'blue')}${kpiMini('Done', cnt.DONE, 'green')}${kpiMini('Postponed', cnt.POSTPONED, 'amber')}${kpiMini('Cancelled', cnt.CANCELLED, '')}${kpiMini('Shutdown', cnt.SHUTDOWN, 'purple')}
       </div>
@@ -249,6 +365,28 @@
     $$('[data-act="open-ticket"]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); App.go('#/ticket/' + (b.dataset.id || b.closest('[data-id]').dataset.id)); });
     $$('[data-act="open-shutdown"]').forEach((b) => b.onclick = () => App.go('#/shutdown/' + b.dataset.id));
     bindPhotoPreviews();
+    $$('[data-act="move-shutdown"]').forEach((b) => b.onclick = async (e) => {
+      e.stopPropagation();
+      const id = b.dataset.id;
+      if (!id) return;
+      if (!confirm('Pindahkan tiket ini ke antrean Shutdown? Tiket tidak lagi muncul di daftar maintenance (kecuali filter Shutdown).')) return;
+      b.disabled = true;
+      try {
+        await Api.maintenance.moveToShutdown({ ticket_id: id });
+        App.invalidateSummary();
+        U.toast('Tiket dipindah ke Shutdown', 'ok');
+        App.render();
+      } catch (err) { U.toast(err.message, 'err'); b.disabled = false; }
+    });
+    const maintAdd = $('[data-act="maint-manual-add"]');
+    if (maintAdd) maintAdd.onclick = () => openManualMaintModal();
+    $$('tr[data-id]').forEach((tr) => {
+      tr.onclick = (e) => {
+        if (e.target.closest('[data-act="move-shutdown"]') || e.target.closest('[data-act="open-ticket"]')) return;
+        const id = tr.dataset.id;
+        if (id) App.go('#/ticket/' + id);
+      };
+    });
   };
 
   // ---------- ticket detail ----------

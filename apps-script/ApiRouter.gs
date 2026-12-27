@@ -94,6 +94,10 @@ var ApiRouter_ = (function () {
 
   function repairTicketsFromFindings_(db) {
     db.tickets = db.tickets || [];
+    var missing = db.findings.some(function (f) {
+      return f.ticket_id && !db.tickets.find(function (t) { return t.ticket_id === f.ticket_id; });
+    });
+    if (!missing) return;
     db.findings.forEach(function (f) {
       if (!f.ticket_id) return;
       var t = db.tickets.find(function (x) { return x.ticket_id === f.ticket_id; });
@@ -697,6 +701,26 @@ var ApiRouter_ = (function () {
     return {};
   };
 
+  function ensureShutdownFromTicket_(db, t, p) {
+    p = p || {};
+    var sh = db.shutdown.find(function (x) { return x.ticket_id === t.ticket_id; });
+    if (!sh) {
+      sh = {
+        shutdown_id: tickNum('SHD', db.shutdown, 'shutdown_id'), ticket_id: t.ticket_id, finding_id: t.finding_id || '',
+        title: t.title, area: t.area, param_label: t.param_label, equipment_name: t.equipment_name || '',
+        status: 'IN_PROGRESS', progress: t.progress,
+        target_date: p.target_date || addDays_(todayStr(), 7), shutdown_window: p.shutdown_window || '', pic_maintenance: t.pic_maintenance || '',
+        latest_photo_id: t.latest_photo_id, photos: t.photos ? t.photos.slice() : [], created_at: nowIso(), updated_at: nowIso(), updates: [],
+      };
+      db.shutdown.push(sh);
+    } else {
+      sh.status = 'IN_PROGRESS'; sh.updated_at = nowIso(); sh.title = t.title; sh.param_label = t.param_label;
+      if (p.target_date) sh.target_date = p.target_date;
+      if (p.shutdown_window !== undefined) sh.shutdown_window = p.shutdown_window;
+    }
+    return sh;
+  }
+
   handlers['maintenance.list'] = function (db, u, f) {
     f = f || {};
     repairTicketsFromFindings_(db);
@@ -772,20 +796,7 @@ var ApiRouter_ = (function () {
     t.updates.push({ update_id: uid('UPD'), at: nowIso(), by_name: cur.name, old_status: old, new_status: st, progress: t.progress, note: p.note || '', photo: photoId, source: 'maintenance' });
     var sh = null;
     if (st === 'SHUTDOWN') {
-      sh = db.shutdown.find(function (x) { return x.ticket_id === t.ticket_id; });
-      if (!sh) {
-        sh = {
-          shutdown_id: tickNum('SHD', db.shutdown, 'shutdown_id'), ticket_id: t.ticket_id, finding_id: t.finding_id,
-          title: t.title, area: t.area, param_label: t.param_label, status: 'IN_PROGRESS', progress: t.progress,
-          target_date: p.target_date || addDays_(todayStr(), 7), shutdown_window: p.shutdown_window || '', pic_maintenance: t.pic_maintenance || '',
-          latest_photo_id: t.latest_photo_id, photos: t.photos ? t.photos.slice() : [], created_at: nowIso(), updated_at: nowIso(), updates: [],
-        };
-        db.shutdown.push(sh);
-      } else {
-        sh.status = 'IN_PROGRESS'; sh.updated_at = nowIso();
-        if (p.target_date) sh.target_date = p.target_date;
-        if (p.shutdown_window !== undefined) sh.shutdown_window = p.shutdown_window;
-      }
+      sh = ensureShutdownFromTicket_(db, t, p);
     } else {
       sh = db.shutdown.find(function (x) { return x.ticket_id === t.ticket_id; });
       if (sh) {
@@ -847,9 +858,99 @@ var ApiRouter_ = (function () {
     return { item: sh, ticket: t || null };
   };
   handlers['shutdown.add'] = function (db, cur, p) {
-    return handlers['maintenance.update'](db, cur, { ticket_id: p.ticket_id, status: 'SHUTDOWN', note: p.note || 'Dikerjakan saat shutdown', target_date: p.target_date, shutdown_window: p.shutdown_window });
+    return handlers['maintenance.moveToShutdown'](db, cur, p);
   };
-
+  handlers['maintenance.moveToShutdown'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'FO', 'CRO', 'ADMIN', 'MAINTENANCE');
+    var t = db.tickets.find(function (x) { return x.ticket_id === p.ticket_id; });
+    if (!t) throw new Error('Tiket tidak ditemukan');
+    if (t.status === 'SHUTDOWN') throw new Error('Tiket sudah di antrean shutdown');
+    if (t.status === 'DONE' || t.status === 'CANCELLED') throw new Error('Tiket sudah selesai atau dibatalkan');
+    var old = t.status;
+    t.status = 'SHUTDOWN';
+    if (p.note !== undefined) t.notes = p.note;
+    t.updated_at = nowIso(); t.updated_by = cur.name;
+    t.updates = t.updates || [];
+    t.updates.push({ update_id: uid('UPD'), at: nowIso(), by_name: cur.name, old_status: old, new_status: 'SHUTDOWN', progress: t.progress, note: p.note || 'Pindah ke antrean shutdown', photo: null, source: cur.role === 'FO' ? 'fo' : 'maintenance' });
+    var sh = ensureShutdownFromTicket_(db, t, p);
+    Db_.audit('maintenance.moveToShutdown', cur.name, 'ticket', t.ticket_id, '');
+    return { ticket: t, shutdown: sh };
+  };
+  handlers['maintenance.createManual'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'FO', 'CRO', 'ADMIN');
+    var area = p.area;
+    if (!area || ['FSF', 'FCF', 'GH'].indexOf(area) < 0) throw new Error('Area wajib (FSF, FCF, atau GH)');
+    var desc = String(p.description || '').trim();
+    if (!desc) throw new Error('Deskripsi wajib diisi');
+    var photos = Photos_.normalizeList(p.photos || [], cur.name);
+    var eqName = String(p.equipment_name || p.equipment || '').trim();
+    var fid = tickNum('FND', db.findings, 'finding_id');
+    var tid = tickNum('MT', db.tickets, 'ticket_id');
+    var today = todayStr();
+    var fnd = {
+      finding_id: fid, report_id: '', area: area, equipment_key: p.equipment_key || '', equipment_name: eqName,
+      param_id: '', param_label: eqName || 'Temuan manual', value_at_finding: '',
+      description: desc, severity: p.severity || 'MEDIUM',
+      reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
+      found_at: nowIso(), status: 'NEW', ticket_id: tid, photos: photos,
+    };
+    var titleBase = eqName ? (eqName + ' — ') : '';
+    var ticket = {
+      ticket_id: tid, finding_id: fid, area: area, equipment_key: '', equipment_name: eqName,
+      equipment_id: '', logsheet_area_id: p.logsheet_area_id || '',
+      title: titleBase + desc.substring(0, 80),
+      param_label: eqName || 'Temuan manual', reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
+      severity: p.severity || 'MEDIUM',
+      report_date: p.report_date || today, shift: p.shift || 'DAY', inspection_type: 'MANUAL',
+      status: 'OPEN', progress: 0, pic_maintenance: '', action_plan: p.action_plan || '', notes: '',
+      postpone_reason: '', postpone_until: '', cancel_reason: '',
+      latest_photo_id: photos.length ? photos[photos.length - 1].photo_id : null,
+      sap_notification_no: '', maintenance_discipline: '', photos: photos, source: 'MANUAL',
+      created_at: nowIso(), updated_at: nowIso(), updated_by: cur.name,
+      updates: [{ update_id: uid('UPD'), at: nowIso(), by_name: cur.name, old_status: 'NEW', new_status: 'OPEN', progress: 0, note: 'Tiket manual', photo: null, source: 'manual' }],
+    };
+    db.findings.push(fnd); db.tickets.push(ticket);
+    Db_.audit('maintenance.createManual', cur.name, 'ticket', tid, fid);
+    return { finding: fnd, ticket: ticket };
+  };
+  handlers['shutdown.createManual'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'CRO', 'ADMIN');
+    var area = p.area;
+    if (!area || ['FSF', 'FCF', 'GH'].indexOf(area) < 0) throw new Error('Area wajib (FSF, FCF, atau GH)');
+    var desc = String(p.description || '').trim();
+    if (!desc) throw new Error('Deskripsi wajib diisi');
+    var eqName = String(p.equipment_name || p.equipment || '').trim();
+    var photos = Photos_.normalizeList(p.photos || [], cur.name);
+    var fid = tickNum('FND', db.findings, 'finding_id');
+    var tid = tickNum('MT', db.tickets, 'ticket_id');
+    var today = todayStr();
+    var fnd = {
+      finding_id: fid, report_id: '', area: area, equipment_key: '', equipment_name: eqName,
+      param_id: '', param_label: eqName || 'Shutdown manual', value_at_finding: '',
+      description: desc, severity: p.severity || 'MEDIUM',
+      reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
+      found_at: nowIso(), status: 'NEW', ticket_id: tid, photos: photos,
+    };
+    var titleBase = eqName ? (eqName + ' — ') : '';
+    var ticket = {
+      ticket_id: tid, finding_id: fid, area: area, equipment_key: '', equipment_name: eqName,
+      equipment_id: '', logsheet_area_id: p.logsheet_area_id || '',
+      title: titleBase + desc.substring(0, 80),
+      param_label: eqName || 'Shutdown manual', reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
+      severity: p.severity || 'MEDIUM',
+      report_date: today, shift: p.shift || 'DAY', inspection_type: 'MANUAL',
+      status: 'SHUTDOWN', progress: 0, pic_maintenance: '', action_plan: p.action_plan || '', notes: p.note || '',
+      postpone_reason: '', postpone_until: '', cancel_reason: '',
+      latest_photo_id: photos.length ? photos[photos.length - 1].photo_id : null,
+      sap_notification_no: '', maintenance_discipline: '', photos: photos, source: 'MANUAL_SHUTDOWN',
+      created_at: nowIso(), updated_at: nowIso(), updated_by: cur.name,
+      updates: [{ update_id: uid('UPD'), at: nowIso(), by_name: cur.name, old_status: 'NEW', new_status: 'SHUTDOWN', progress: 0, note: 'Item shutdown manual', photo: null, source: 'manual' }],
+    };
+    db.findings.push(fnd); db.tickets.push(ticket);
+    var sh = ensureShutdownFromTicket_(db, ticket, p);
+    Db_.audit('shutdown.createManual', cur.name, 'shutdown', sh.shutdown_id, tid);
+    return { item: sh, ticket: ticket, finding: fnd };
+  };
 
   handlers['settings.get'] = function (db, u) {
     var s = db.settings || {};

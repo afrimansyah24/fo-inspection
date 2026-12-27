@@ -23,9 +23,49 @@
     return json.data;
   }
 
-  async function call(action, payload) {
-    return remoteCall(action, payload || {});
+  const CACHE_TTL = {
+    'auth.me': 60000,
+    'dashboard.summary': 28000,
+    'maintenance.list': 14000,
+    'shutdown.list': 14000,
+    'findings.list': 14000,
+    'logsheet.areas.list': 180000,
+    'reports.list': 10000,
+    'settings.get': 120000,
+    'workbook.data': 45000,
+    'reports.slotInfo': 8000,
+  };
+  const _cache = new Map();
+  function cacheKey(action, payload) { return action + '|' + JSON.stringify(payload || {}); }
+  function bustCache(prefix) {
+    for (const k of [..._cache.keys()]) {
+      if (k === prefix || k.startsWith(prefix + '|')) _cache.delete(k);
+    }
   }
+  function bustAfterWrite(action) {
+    if (/^(maintenance|shutdown|findings|reports)\./.test(action)) {
+      bustCache('maintenance.list');
+      bustCache('shutdown.list');
+      bustCache('findings.list');
+      bustCache('dashboard.summary');
+      bustCache('reports.list');
+      bustCache('reports.slotInfo');
+    }
+  }
+  async function call(action, payload) {
+    payload = payload || {};
+    const ttl = CACHE_TTL[action];
+    const key = cacheKey(action, payload);
+    if (ttl) {
+      const hit = _cache.get(key);
+      if (hit && Date.now() - hit.at < ttl) return JSON.parse(JSON.stringify(hit.data));
+    }
+    const data = await remoteCall(action, payload);
+    if (ttl) _cache.set(key, { at: Date.now(), data });
+    else bustAfterWrite(action);
+    return data;
+  }
+  function invalidateCache() { _cache.clear(); }
 
   const Api = {
     isRemote: () => true,
@@ -51,6 +91,7 @@
       return null;
     },
     call,
+    invalidateCache,
     // convenience wrappers --------------------------------------------------
     reports: {
       slotInfo: (p) => call('reports.slotInfo', p),
@@ -81,11 +122,14 @@
       list: (f) => call('maintenance.list', f || {}),
       get: (id) => call('maintenance.get', { ticket_id: id }),
       update: (p) => call('maintenance.update', p),
+      moveToShutdown: (p) => call('maintenance.moveToShutdown', p),
+      createManual: (p) => call('maintenance.createManual', p),
     },
     shutdown: {
       list: (f) => call('shutdown.list', f || {}),
       update: (p) => call('shutdown.update', p),
       add: (p) => call('shutdown.add', p),
+      createManual: (p) => call('shutdown.createManual', p),
     },
     users: {
       list: () => call('users.list', {}),

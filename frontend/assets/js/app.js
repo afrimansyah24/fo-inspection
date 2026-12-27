@@ -314,14 +314,7 @@
     void App.refreshSummary(dashRoutes.indexOf(route) >= 0).then(() => {
       if (gen !== App._renderGen) return;
       updateNavActive(App.state.route);
-      if (App.state.route === 'dashboard') {
-        App.views.dashboard().then((h) => {
-          if (gen !== App._renderGen) return;
-          const body = $('.page-body', main);
-          if (body) body.innerHTML = h;
-          if (App.afterRender.dashboard) App.afterRender.dashboard();
-        });
-      }
+      App.refreshSidebarCounts();
     });
     try { await App.paintMain(route, sub, params, gen); }
     catch (e) {
@@ -343,7 +336,7 @@
     } catch (e) { /* keep cache */ }
     return App.state.summary;
   };
-  App.invalidateSummary = () => { App._summaryAt = 0; };
+  App.invalidateSummary = () => { App._summaryAt = 0; if (Api.invalidateCache) Api.invalidateCache(); };
   function updateNavActive(route) {
     const activeTab = route === 'form' ? 'start' : route;
     $$('.sidebar .nav-item').forEach((btn) => {
