@@ -202,6 +202,13 @@
     if (raw.startsWith('data:') && raw.length < 256) return '';
     return raw;
   };
+  U.photoDownloadUrl = (p) => {
+    if (!p) return '';
+    const raw = p.url || p.dataUrl || p.data_url || '';
+    const fid = U.drivePhotoId(p);
+    if (fid) return `https://drive.google.com/uc?export=download&id=${encodeURIComponent(fid)}`;
+    return U.photoUrl(p);
+  };
   U.photoImgAttrs = 'referrerpolicy="no-referrer" loading="lazy" decoding="async"';
 
   U.waFillTemplate = (tpl, vars) => {
@@ -285,7 +292,63 @@
     return files;
   };
 
-  /** Bagikan teks (+ foto jika didukung). Fallback: salin + buka link grup. */
+  U.downloadUrlAsFile = async (url, filename) => {
+    if (!url) throw new Error('URL tidak valid');
+    try {
+      const res = await fetch(url, { mode: 'cors', credentials: 'omit', referrerPolicy: 'no-referrer' });
+      if (!res.ok) throw new Error('Gagal mengunduh');
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = filename || 'foto.jpg';
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 5000);
+      return true;
+    } catch (e) {
+      window.open(url, '_blank', 'noopener');
+      return false;
+    }
+  };
+
+  /** Buka WhatsApp (link grup atau wa.me) + salin teks; di HP coba bagikan foto ke WA dulu. */
+  U.openWhatsAppTicket = async ({ text, photos, groupLink }) => {
+    const body = text || '';
+    const photosList = photos || [];
+    const files = photosList.length ? await U.photosToShareFiles(photosList, 5) : [];
+    const canShare = typeof navigator.share === 'function';
+    if (canShare && files.length) {
+      const withFiles = body ? { files, text: body } : { files };
+      try {
+        if (navigator.canShare && navigator.canShare(withFiles)) {
+          await navigator.share(withFiles);
+          await U.copyText(body).catch(() => {});
+          return { mode: 'share-files', files: files.length };
+        }
+        if (navigator.canShare && navigator.canShare({ files })) {
+          await navigator.share({ files });
+          await U.copyText(body).catch(() => {});
+          return { mode: 'share-files', files: files.length };
+        }
+      } catch (e) {
+        if (e && e.name === 'AbortError') return { mode: 'cancel' };
+      }
+    }
+    await U.copyText(body);
+    const link = (groupLink || '').trim();
+    if (link) {
+      window.open(link, '_blank', 'noopener');
+      return { mode: 'link', files: files.length };
+    }
+    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(body)}`;
+    window.open(waUrl, '_blank', 'noopener');
+    return { mode: 'wa-text', files: files.length };
+  };
+
+  /** @deprecated gunakan openWhatsAppTicket */
   U.shareWaTicket = async ({ text, photos, groupLink }) => {
     const body = text || '';
     const files = (photos && photos.length) ? await U.photosToShareFiles(photos, 5) : [];

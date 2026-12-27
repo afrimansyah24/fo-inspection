@@ -653,5 +653,14 @@
     } catch (e) { State.findings = State.findings || []; }
   }
 
-  window.openPhotoViewer = (url) => { const root = $('#overlay-root'); root.innerHTML = `<div class="modal-back open" data-close="backdrop" style="z-index:120"><div class="modal" style="max-width:820px;background:#0B1C30;border:1px solid rgba(255,255,255,.15)"><img class="photo-big" src="${esc(url)}" alt="Foto" ${U.photoImgAttrs}><div class="flex justify-end mt-12"><button class="btn btn-ghost" data-close="1">Tutup</button></div></div></div>`; bindOverlayClose(root); };
+  window.openPhotoViewer = (url, downloadUrl) => {
+    const root = $('#overlay-root');
+    const dl = downloadUrl || url;
+    const canDl = !!(window.App && App.isCro && App.isCro());
+    const dlHtml = canDl ? `<button type="button" class="btn btn-soft btn-sm" id="pv-dl">${U.icon('download', 14)} Unduh</button>` : '';
+    root.innerHTML = `<div class="modal-back open" data-close="backdrop" style="z-index:120"><div class="modal" style="max-width:820px;background:#0B1C30;border:1px solid rgba(255,255,255,.15)"><img class="photo-big" src="${esc(url)}" alt="Foto" ${U.photoImgAttrs}><div class="flex justify-end gap-8 mt-12 wrap">${dlHtml}<button class="btn btn-ghost" data-close="1">Tutup</button></div></div></div>`;
+    bindOverlayClose(root);
+    const dlBtn = $('#pv-dl', root);
+    if (dlBtn) dlBtn.onclick = async () => { try { const ok = await U.downloadUrlAsFile(dl, 'foto-inspection.jpg'); U.toast(ok ? 'Unduhan dimulai' : 'Buka tab baru — simpan foto dari sana', ok ? 'ok' : 'err'); } catch (e) { U.toast(e.message || 'Gagal mengunduh', 'err'); } };
+  };
 })();

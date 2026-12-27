@@ -60,7 +60,49 @@
     if (!p) return '<span class="thumb">—</span>';
     return `<span class="thumb" data-photo-preview="${esc(U.photoUrl(p))}"><img src="${esc(U.photoUrl(p))}" alt="foto"></span>`;
   }
-  function bindPhotoPreviews(root) { $$('[data-photo-preview]', root || document).forEach((t) => t.onclick = (e) => { e.stopPropagation(); openPhotoViewer(t.dataset.photoPreview); }); }
+  function bindPhotoPreviews(root) {
+    $$('[data-photo-preview]', root || document).forEach((t) => {
+      t.onclick = (e) => {
+        if (e.target.closest('[data-photo-dl]')) return;
+        e.stopPropagation();
+        openPhotoViewer(t.dataset.photoPreview, t.dataset.photoDownload || t.dataset.photoPreview);
+      };
+    });
+  }
+  function ticketPhotoTile(ph, t) {
+    const prev = U.photoUrl(ph);
+    const dl = U.photoDownloadUrl(ph);
+    const latest = ph.photo_id === t.latest_photo_id ? ' latest' : '';
+    const dlBtn = isCroUser()
+      ? `<span class="photo-tile-actions"><button type="button" class="photo-tile-dl" data-photo-dl="${esc(dl)}" title="Unduh foto">${icon('download', 14)}</button></span>`
+      : '';
+    return `<div class="photo-tile${latest}" data-photo-preview="${esc(prev)}" data-photo-download="${esc(dl)}"><img src="${esc(prev)}" alt="foto">${dlBtn}</div>`;
+  }
+  function moveShutdownDetailBtn(t) {
+    if (!canMoveToShutdown(t)) return '';
+    return `<button type="button" class="btn btn-soft btn-sm btn-block mt-12" data-act="move-shutdown" data-id="${esc(t.ticket_id)}">${icon('power', 14)} Pindah ke Antrean Shutdown</button>`;
+  }
+  function bindPhotoDownloads(root) {
+    $$('[data-photo-dl]', root || document).forEach((b) => {
+      b.onclick = async (e) => {
+        e.stopPropagation();
+        const url = b.dataset.photoDl;
+        if (!url) return;
+        try {
+          const ok = await U.downloadUrlAsFile(url, `foto-${Date.now()}.jpg`);
+          U.toast(ok ? 'Unduhan dimulai' : 'Buka tab baru — simpan foto dari sana', ok ? 'ok' : 'err');
+        } catch (err) { U.toast(err.message || 'Gagal mengunduh', 'err'); }
+      };
+    });
+  }
+  async function moveTicketToShutdown(ticketId) {
+    if (!ticketId) return;
+    if (!confirm('Pindahkan tiket ini ke antrean Shutdown? Tiket tidak lagi muncul di daftar maintenance (kecuali filter Shutdown).')) return;
+    await Api.maintenance.moveToShutdown({ ticket_id: ticketId });
+    App.invalidateSummary();
+    U.toast('Tiket dipindah ke Shutdown', 'ok');
+    App.render();
+  }
   async function pushManualPhotos(files, draft) {
     for (const file of Array.from(files || [])) {
       if (draft.photos.length >= 5) { U.toast('Maksimal 5 foto', 'err'); break; }
@@ -322,8 +364,13 @@
       return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Riwayat tiket finding semua tanggal — sinkron dengan upload FO. Admin hanya melihat; nomor SAP diisi CRO.</div></div>${addMaintBtn}</div>
         <div class="glass card">
           <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor / SAP…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, maintFilterFields(App._logsheetAreas || []))}</div>
-          <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan</th><th>Area / Pelapor</th><th>No. SAP</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
-          <tbody>${list.map((t) => `<tr data-act="open-ticket" data-id="${esc(t.ticket_id)}" style="cursor:pointer"><td><b class="mono small">${esc(t.ticket_id)}</b></td><td><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(ticketEquipLabel(t))}</div></td><td>${areaChip(t.area)}<div class="small mt-8">${esc(t.reporter_name)} ${U.crewBadge(t.reporter_crew)}</div><div class="small muted">${esc(U.fmtDate(t.report_date))}</div></td><td class="mono small">${esc(t.sap_notification_no || '—')}</td><td>${photoThumb(t.latest_photo_id, t.photos)}</td><td>${U.statusBadge(t.status)}</td><td class="col-progress">${U.progressRow(t.progress || 0, U.progressClass(t.status))}</td></tr>`).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
+          <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan</th><th>Area / Pelapor</th><th>No. SAP</th><th>Foto</th><th>Status</th><th>Progress</th><th>Aksi</th></tr></thead>
+          <tbody>${list.map((t) => {
+            const moveBtn = canMoveToShutdown(t)
+              ? `<button type="button" class="btn btn-soft btn-sm" data-act="move-shutdown" data-id="${esc(t.ticket_id)}" title="Pindah ke Shutdown">${icon('power', 14)}</button>`
+              : '';
+            return `<tr data-id="${esc(t.ticket_id)}" style="cursor:pointer"><td data-act="open-ticket" data-id="${esc(t.ticket_id)}"><b class="mono small">${esc(t.ticket_id)}</b></td><td data-act="open-ticket" data-id="${esc(t.ticket_id)}"><b class="small">${esc(t.title)}</b><div class="small muted mono">${esc(ticketEquipLabel(t))}</div></td><td data-act="open-ticket" data-id="${esc(t.ticket_id)}">${areaChip(t.area)}<div class="small mt-8">${esc(t.reporter_name)} ${U.crewBadge(t.reporter_crew)}</div><div class="small muted">${esc(U.fmtDate(t.report_date))}</div></td><td data-act="open-ticket" data-id="${esc(t.ticket_id)}" class="mono small">${esc(t.sap_notification_no || '—')}</td><td data-act="open-ticket" data-id="${esc(t.ticket_id)}">${photoThumb(t.latest_photo_id, t.photos)}</td><td data-act="open-ticket" data-id="${esc(t.ticket_id)}">${U.statusBadge(t.status)}</td><td data-act="open-ticket" data-id="${esc(t.ticket_id)}" class="col-progress">${U.progressRow(t.progress || 0, U.progressClass(t.status))}</td><td><div class="flex gap-6 wrap">${moveBtn}</div></td></tr>`;
+          }).join('') || '<tr><td colspan="8"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
     }
     const all = tdata.tickets || [];
     const cnt = { OPEN: 0, IN_PROGRESS: 0, DONE: 0, POSTPONED: 0, CANCELLED: 0, SHUTDOWN: 0 };
@@ -369,14 +416,8 @@
       e.stopPropagation();
       const id = b.dataset.id;
       if (!id) return;
-      if (!confirm('Pindahkan tiket ini ke antrean Shutdown? Tiket tidak lagi muncul di daftar maintenance (kecuali filter Shutdown).')) return;
       b.disabled = true;
-      try {
-        await Api.maintenance.moveToShutdown({ ticket_id: id });
-        App.invalidateSummary();
-        U.toast('Tiket dipindah ke Shutdown', 'ok');
-        App.render();
-      } catch (err) { U.toast(err.message, 'err'); b.disabled = false; }
+      try { await moveTicketToShutdown(id); } catch (err) { U.toast(err.message, 'err'); b.disabled = false; }
     });
     const maintAdd = $('[data-act="maint-manual-add"]');
     if (maintAdd) maintAdd.onclick = () => openManualMaintModal();
@@ -394,30 +435,33 @@
     let data; try { data = await Api.maintenance.get(id); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
     const t = data.ticket; const f = data.finding; const isMaint = canEditMaint(); const isFoOwner = foOwnsTicket(t);
     const updates = (t.updates || []).map((u) => `<div class="tl-item"><span class="tl-dot"></span><div class="tl-body"><div class="flex justify-between wrap"><b>${esc(u.old_status)} → ${esc(u.new_status)} ${u.progress !== undefined ? '· ' + u.progress + '%' : ''}</b><small>${esc(U.fmtDateTime(u.at))}</small></div><small>oleh ${esc(u.by_name)}${u.source ? ' · ' + esc(u.source) : ''}</small>${u.note ? `<div class="small mt-8">${esc(u.note)}</div>` : ''}${u.photo ? `<div class="mt-8">${photoThumb(u.photo, t.photos)}</div>` : ''}</div></div>`).join('');
-    const photos = (t.photos || []).map((ph, i) => `<div class="photo-tile ${ph.photo_id === t.latest_photo_id ? 'latest' : ''}" data-photo-preview="${esc(U.photoUrl(ph))}"><img src="${esc(U.photoUrl(ph))}" alt="foto"></div>`).join('');
+    const photos = (t.photos || []).map((ph) => ticketPhotoTile(ph, t)).join('');
     const statusOpts = ['OPEN', 'IN_PROGRESS', 'DONE', 'POSTPONED', 'CANCELLED', 'SHUTDOWN'];
     const foForm = `<div class="glass card" style="background:var(--surface-2);box-shadow:none" data-fo-ticket="1"><div class="card-title">${icon('activity', 15)} Update Progress (FO)</div>
         <div class="small muted">Tiket dari temuan Anda — ubah progress, catatan, dan foto opsional.</div>
         <div class="field mt-12"><label>Progress: <b class="mono" id="tk-pct">${t.progress || 0}%</b></label><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" id="tk-range" class="w-full" style="width:100%;accent-color:var(--gold-deep)"></div>
         <div class="field"><label>Catatan / tindak lanjut</label><input class="input" id="tk-note" value="${esc(t.action_plan || '')}" placeholder="Contoh: sudah dilaporkan ke crew, menunggu spare part"></div>
         <div class="field"><label>Foto update (opsional)</label><div class="flex gap-8 flex-wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Kamera<input type="file" id="tk-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Galeri<input type="file" id="tk-file2" accept="image/*" hidden></label></div><div id="tk-newphoto" class="photo-grid mt-8"></div></div>
+        ${moveShutdownDetailBtn(t)}
         <button class="btn btn-gold btn-block mt-12" id="tk-save" data-ticket-id="${esc(t.ticket_id)}">${icon('check')} Simpan Progress</button></div>`;
     const maintForm = `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('wrench', 15)} Update Tiket</div>
-        <div class="field"><label>Status</label><div class="seg" id="tk-status">${statusOpts.map((s) => `<button type="button" class="${t.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
+        <div class="field"><label>Status</label><div class="seg seg-wrap" id="tk-status">${statusOpts.map((s) => `<button type="button" class="${t.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
         <div class="field"><label>Progress: <b class="mono" id="tk-pct">${t.progress || 0}%</b></label><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" id="tk-range" class="w-full" style="width:100%;accent-color:var(--gold-deep)"></div>
         <div class="grid g-2" style="gap:10px"><div class="field"><label>PIC Maintenance</label><input class="input" id="tk-pic" value="${esc(t.pic_maintenance || '')}"></div><div class="field"><label>Tindak lanjut / catatan</label><input class="input" id="tk-note" placeholder="Contoh: bearing diganti, uji getaran OK"></div></div>
         <div id="tk-condition">${condFields(t)}</div>
         <div class="field"><label>Upload Foto Update (mengganti foto terakhir; riwayat tetap)</label><div class="flex gap-8 flex-wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="tk-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="tk-file2" accept="image/*" hidden></label></div><div id="tk-newphoto" class="photo-grid mt-8"></div></div>
+        ${moveShutdownDetailBtn(t)}
         <button class="btn btn-gold btn-block mt-12" id="tk-save" data-ticket-id="${esc(t.ticket_id)}">${icon('check')} Simpan Update</button></div>`;
     const croForm = `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('wrench', 15)} Update Tiket (CRO)</div>
         <div class="grid g-2 mt-12" style="gap:10px"><div class="field"><label>Discipline</label><select class="input" id="tk-disc"><option value="">— pilih —</option><option value="Mechanic" ${(t.maintenance_discipline || '') === 'Mechanic' ? 'selected' : ''}>Mechanic</option><option value="Instrument" ${(t.maintenance_discipline || '') === 'Instrument' ? 'selected' : ''}>Instrument</option><option value="Electric" ${(t.maintenance_discipline || '') === 'Electric' ? 'selected' : ''}>Electric</option></select></div><div class="field"><label>No. notifikasi SAP</label><input class="input mono" id="tk-sap" value="${esc(t.sap_notification_no || '')}" placeholder="Nomor SAP"></input></div></div>
-        <div class="flex gap-8 flex-wrap mt-8"><button type="button" class="btn btn-soft btn-sm" id="tk-copy-desc">${icon('clipboard', 14)} Salin deskripsi finding</button><button type="button" class="btn btn-soft btn-sm" id="tk-wa" style="background:#25D366;color:#fff;border-color:#1da851">${icon('message', 14)} Bagikan ke WhatsApp</button></div>
-        <div class="small muted mt-4">Di HP: teks dan foto finding ikut lewat menu Bagikan. Di desktop: pesan disalin, lalu buka grup.</div>
-        <div class="field mt-12"><label>Status</label><div class="seg" id="tk-status">${statusOpts.map((s) => `<button type="button" class="${t.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
+        <div class="flex gap-8 flex-wrap mt-8"><button type="button" class="btn btn-soft btn-sm" id="tk-copy-desc">${icon("clipboard", 14)} Salin deskripsi finding</button><button type="button" class="btn btn-soft btn-sm" id="tk-wa" style="background:#25D366;color:#fff;border-color:#1da851">${icon('message', 14)} Buka WhatsApp</button></div>
+        <div class="small muted mt-4">Pesan disalin otomatis. Di HP: foto bisa ikut lewat menu Bagikan ke WhatsApp. Desktop: buka grup/link WA lalu tempel pesan.</div>
+        <div class="field mt-12"><label>Status</label><div class="seg seg-wrap" id="tk-status">${statusOpts.map((s) => `<button type="button" class="${t.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
         <div class="field"><label>Progress: <b class="mono" id="tk-pct">${t.progress || 0}%</b></label><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" id="tk-range" class="w-full" style="width:100%;accent-color:var(--gold-deep)"></div>
         <div class="grid g-2" style="gap:10px"><div class="field"><label>PIC Maintenance</label><input class="input" id="tk-pic" value="${esc(t.pic_maintenance || '')}"></div><div class="field"><label>Tindak lanjut / catatan</label><input class="input" id="tk-note" placeholder="Contoh: bearing diganti, uji getaran OK"></div></div>
         <div id="tk-condition">${condFields(t)}</div>
         <div class="field"><label>Upload Foto Update (mengganti foto terakhir; riwayat tetap)</label><div class="flex gap-8 flex-wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Ambil Foto<input type="file" id="tk-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Pilih Galeri<input type="file" id="tk-file2" accept="image/*" hidden></label></div><div id="tk-newphoto" class="photo-grid mt-8"></div></div>
+        ${moveShutdownDetailBtn(t)}
         <button class="btn btn-gold btn-block mt-12" id="tk-save" data-ticket-id="${esc(t.ticket_id)}">${icon('check')} Simpan Update</button></div>`;
     const form = isCroUser() ? croForm : (isMaint ? maintForm : (isFoOwner ? foForm :
       `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('shield', 15)} Akses Read-only</div><div class="small muted mt-8">Hanya tim Maintenance, CRO, atau FO pelapor yang dapat memperbarui tiket ini.</div></div>`));
@@ -448,6 +492,14 @@
   }
   App.afterRender.ticket = () => {
     bindPhotoPreviews();
+    bindPhotoDownloads();
+    $$('[data-act="move-shutdown"]').forEach((b) => b.onclick = async (e) => {
+      e.stopPropagation();
+      const id = b.dataset.id;
+      if (!id) return;
+      b.disabled = true;
+      try { await moveTicketToShutdown(id); } catch (err) { U.toast(err.message, 'err'); b.disabled = false; }
+    });
     const status = { v: null };
     $$('#tk-status button').forEach((b) => b.onclick = () => { $$('#tk-status button').forEach((x) => x.classList.remove('active')); b.classList.add('active'); status.v = b.dataset.v; const r = $('#tk-range'); if (b.dataset.v === 'DONE') { r.value = 100; $('#tk-pct').textContent = '100%'; } if (b.dataset.v === 'OPEN') { r.value = 0; $('#tk-pct').textContent = '0%'; } });
     const range = $('#tk-range'); if (range) range.oninput = () => { $('#tk-pct').textContent = range.value + '%'; };
@@ -494,15 +546,14 @@
         const message = ($('#tk-note') && $('#tk-note').value.trim()) || '';
         const body = U.waFillTemplate(tpl, { discipline: disc, message, description, sap_no: sap });
         const photos = U.uniquePhotos([(tdata.finding && tdata.finding.photos) || [], (tdata.ticket && tdata.ticket.photos) || []]);
-        const r = await U.shareWaTicket({ text: body, photos, groupLink: link });
+        const r = await U.openWhatsAppTicket({ text: body, photos, groupLink: link });
         if (r.mode === 'cancel') return;
-        if (r.mode === 'share' || r.mode === 'share-files') {
-          const n = r.files ? ` · ${r.files} foto` : '';
-          U.toast(`Pilih WhatsApp, lalu grup${n}`, 'ok');
-        } else {
-          let msg = link ? 'Pesan disalin — tempel di grup WhatsApp' : 'Pesan disalin. Atur link grup di Pengaturan (admin).';
-          if (photos.length && !r.files) msg += ' · Foto tidak terunduh; lampirkan manual dari panel Foto.';
-          U.toast(msg, link ? 'ok' : (photos.length ? 'err' : 'ok'));
+        if (r.mode === 'share-files') {
+          U.toast(`Pilih WhatsApp, lalu grup · ${r.files} foto · pesan disalin`, 'ok');
+        } else if (r.mode === 'link') {
+          U.toast('Pesan disalin — tempel di grup WhatsApp', 'ok');
+        } else if (r.mode === 'wa-text') {
+          U.toast(photos.length ? 'Pesan disalin · lampirkan foto dari panel Foto' : 'Pesan disalin — WhatsApp dibuka', photos.length ? 'err' : 'ok');
         }
       } catch (e) { U.toast(e.message || 'Gagal menyiapkan pesan WA', 'err'); }
       finally { waBtn.disabled = false; waBtn.innerHTML = prevLabel; }
@@ -517,7 +568,7 @@
     const isMaint = canEditMaint();
     const stOpts = ['IN_PROGRESS', 'DONE', 'POSTPONED', 'CANCELLED'];
     const updates = (sh.updates || []).map((u) => `<div class="tl-item"><span class="tl-dot"></span><div class="tl-body"><div class="flex justify-between wrap"><b>${esc(u.old_status)} → ${esc(u.new_status)} · ${u.progress}%</b><small>${esc(U.fmtDateTime(u.at))}</small></div><small>oleh ${esc(u.by_name)} · ${esc(u.source || '')}</small>${u.note ? `<div class="small mt-8">${esc(u.note)}</div>` : ''}</div></div>`).join('');
-    const photos = (sh.photos || []).map((ph) => `<div class="photo-tile ${ph.photo_id === sh.latest_photo_id ? 'latest' : ''}" data-photo-preview="${esc(U.photoUrl(ph))}"><img src="${esc(U.photoUrl(ph))}" alt="foto"></div>`).join('');
+    const photos = (sh.photos || []).map((ph) => ticketPhotoTile(ph, sh)).join('');
     return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title page-title-sm">${esc(sh.shutdown_id)} <span class="small muted" style="font-family:var(--font-body)">${esc(sh.ticket_id)}</span></h1><div class="page-sub">${esc(sh.title)}</div></div><div class="page-head-actions"><button class="btn btn-ghost" data-nav="maintenance">${icon('chevron')} Kembali</button></div></div>
       <div class="split-2">
         <div class="stack-col">
@@ -540,6 +591,7 @@
   };
   App.afterRender.shutdownItem = () => {
     bindPhotoPreviews();
+    bindPhotoDownloads();
     const st = { v: null }; const id = App.parseHash().sub;
     $$('#sh-status button').forEach((b) => b.onclick = () => { $$('#sh-status button').forEach((x) => x.classList.remove('active')); b.classList.add('active'); st.v = b.dataset.v; const r = $('#sh-range'); if (b.dataset.v === 'DONE') { r.value = 100; $('#sh-pct').textContent = '100%'; } });
     const range = $('#sh-range'); if (range) range.oninput = () => { $('#sh-pct').textContent = range.value + '%'; };
@@ -681,7 +733,7 @@
     } else if (settingsTab === 'wa') {
       const st = await Api.settings.get();
       const s = (st && st.settings) || {};
-      body = `<div class="glass card" style="max-width:640px"><div class="card-title">Grup WhatsApp CRO</div><div class="small muted">Link undangan grup (fallback desktop). Di HP, tombol <b>Bagikan ke WhatsApp</b> pada tiket membuka menu Bagikan sistem dengan teks + foto finding (maks. 5); pilih WhatsApp lalu grup, lalu Kirim.</div>
+      body = `<div class="glass card" style="max-width:640px"><div class="card-title">Grup WhatsApp CRO</div><div class="small muted">Link undangan grup (fallback desktop). Tombol <b>Buka WhatsApp</b> pada tiket menyalin pesan lalu membuka WA langsung (di HP: foto ikut lewat menu Bagikan ke WhatsApp bila didukung; di desktop: link grup atau wa.me dengan teks terisi).</div>
         <div class="field mt-12"><label>Link grup WhatsApp</label><input class="input" id="wa-link" value="${esc(s.wa_group_link || '')}" placeholder="https://chat.whatsapp.com/..."></div>
         <div class="field"><label>Format pesan ({discipline}, {message}, {description}, {sap_no})</label><textarea class="input" id="wa-tpl" rows="10" style="resize:vertical;font-family:var(--font-mono,monospace);font-size:12px">${esc(s.wa_message_template || '')}</textarea></div>
         <button class="btn btn-gold mt-12" id="wa-save">${icon('check')} Simpan</button></div>`;
