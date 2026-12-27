@@ -56,7 +56,8 @@
       <td><div class="flex gap-6 wrap"><button type="button" class="btn btn-gold btn-sm" data-act="open-ticket" data-id="${esc(t.ticket_id)}">${foOwnsTicket(t) ? 'Progress' : 'Detail'}</button>${moveBtn}</div></td></tr>`;
   }
   function photoThumb(id, photos) {
-    const p = (photos || []).find((x) => x.photo_id === id) || (photos || [])[photos.length - 1];
+    const arr = photos || [];
+    const p = arr.find((x) => x.photo_id === id) || arr[arr.length - 1];
     if (!p) return '<span class="thumb">—</span>';
     return `<span class="thumb" data-photo-preview="${esc(U.photoUrl(p))}"><img src="${esc(U.photoUrl(p))}" alt="foto"></span>`;
   }
@@ -295,11 +296,13 @@
   App.views.shutdown = async () => {
     const isAdmin = App.isAdmin();
     let laAreas = App._logsheetAreas;
-    if (!laAreas || !laAreas.length) {
-      try { const ar = await Api.logsheet.areasList(); laAreas = (ar.areas || []).filter((a) => a.active !== false); App._logsheetAreas = laAreas; } catch (e) { laAreas = []; }
-    }
     const q = { area: shf.area || undefined, status: shf.status || undefined, date: shf.date || undefined, logsheet_area_id: shf.logsheet_area || undefined, sap_no: isCroUser() ? (shf.sap_no || undefined) : undefined };
-    const sdata = await Api.shutdown.list(q);
+    const needAreas = !(laAreas && laAreas.length);
+    const [arRes, sdata] = await Promise.all([
+      needAreas ? Api.logsheet.areasList().catch(() => null) : Promise.resolve(null),
+      Api.shutdown.list(q),
+    ]);
+    if (needAreas && arRes) { laAreas = (arRes.areas || []).filter((a) => a.active !== false); App._logsheetAreas = laAreas; }
     const items = sdata.items || [];
     const title = isAdmin ? 'Shutdown (lihat saja)' : 'Antrean Shutdown';
     const subtxt = isAdmin
@@ -353,11 +356,16 @@
   App.views.maintenance = async () => App.views.maintenanceTab(maintTab);
   App.views.maintenanceTab = async (tab) => {
     const isAdmin = App.isAdmin();
-    let laAreas = [];
-    try { const ar = await Api.logsheet.areasList(); laAreas = (ar.areas || []).filter((a) => a.active !== false); } catch (e) { laAreas = []; }
-    App._logsheetAreas = laAreas;
     const apiQ = { area: mf.area || undefined, date: mf.date || undefined, status: mf.status || undefined, logsheet_area_id: mf.logsheet_area || undefined, sap_no: isCroUser() ? (mf.sap_no || undefined) : undefined };
-    const tdata = await Api.maintenance.list(apiQ);
+    // Ambil area logsheet, tiket, dan shutdown bersamaan agar hanya satu jeda jaringan.
+    const [arRes, tRes, sRes] = await Promise.all([
+      Api.logsheet.areasList().catch(() => null),
+      Api.maintenance.list(apiQ),
+      isAdmin ? Promise.resolve(null) : Api.shutdown.list({}).catch(() => null),
+    ]);
+    let laAreas = ((arRes && arRes.areas) || []).filter((a) => a.active !== false);
+    App._logsheetAreas = laAreas;
+    const tdata = tRes;
     let list = applyTicketFilters(tdata.tickets || []);
     if (isAdmin) {
       const addMaintBtn = canAddManualMaint() ? `<div class="page-head-actions"><button type="button" class="btn btn-gold btn-sm" data-act="maint-manual-add">${icon('plus')} Tambah manual</button></div>` : '';
@@ -375,7 +383,7 @@
     const all = tdata.tickets || [];
     const cnt = { OPEN: 0, IN_PROGRESS: 0, DONE: 0, POSTPONED: 0, CANCELLED: 0, SHUTDOWN: 0 };
     all.forEach((t) => { cnt[t.status] = (cnt[t.status] || 0) + 1; });
-    const sdata = await Api.shutdown.list({});
+    const sdata = sRes || { items: [] };
     const sItems = sdata.items || [];
     const shTab = tab === 'shutdown';
     const activeTickets = all.filter((t) => t.status !== 'SHUTDOWN');

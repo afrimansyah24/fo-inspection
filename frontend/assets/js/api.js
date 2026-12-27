@@ -27,6 +27,7 @@
     'auth.me': 60000,
     'dashboard.summary': 28000,
     'maintenance.list': 14000,
+    'maintenance.get': 15000,
     'shutdown.list': 14000,
     'findings.list': 14000,
     'logsheet.areas.list': 180000,
@@ -36,15 +37,24 @@
     'reports.slotInfo': 8000,
   };
   const _cache = new Map();
+  const _inflight = new Map();
+  let _writeGen = 0;
   function cacheKey(action, payload) { return action + '|' + JSON.stringify(payload || {}); }
+  function clone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
   function bustCache(prefix) {
     for (const k of [..._cache.keys()]) {
       if (k === prefix || k.startsWith(prefix + '|')) _cache.delete(k);
     }
   }
   function bustAfterWrite(action) {
+    _writeGen++;
+    if (/^(auth\.login|auth\.logout|auth\.changePassword)$/.test(action)) {
+      _cache.clear();
+      _inflight.clear();
+    }
     if (/^(maintenance|shutdown|findings|reports)\./.test(action)) {
       bustCache('maintenance.list');
+      bustCache('maintenance.get');
       bustCache('shutdown.list');
       bustCache('findings.list');
       bustCache('dashboard.summary');
@@ -52,20 +62,44 @@
       bustCache('reports.slotInfo');
     }
   }
+  // Ambil data baru dari server; request identik yang sedang berjalan digabung (dedup).
+  function fetchFresh(action, payload, key) {
+    const fk = cacheKey(action, payload);
+    if (_inflight.has(fk)) return _inflight.get(fk);
+    const gen = _writeGen;
+    const p = remoteCall(action, payload).then((data) => {
+      if (gen === _writeGen) _cache.set(key, { at: Date.now(), data });
+      return data;
+    }).finally(() => { if (_inflight.get(fk) === p) _inflight.delete(fk); });
+    _inflight.set(fk, p);
+    return p;
+  }
   async function call(action, payload) {
     payload = payload || {};
     const ttl = CACHE_TTL[action];
-    const key = cacheKey(action, payload);
-    if (ttl) {
-      const hit = _cache.get(key);
-      if (hit && Date.now() - hit.at < ttl) return JSON.parse(JSON.stringify(hit.data));
+    if (!ttl) {
+      const data = await remoteCall(action, payload);
+      bustAfterWrite(action);
+      return data;
     }
-    const data = await remoteCall(action, payload);
-    if (ttl) _cache.set(key, { at: Date.now(), data });
-    else bustAfterWrite(action);
-    return data;
+    const key = cacheKey(action, payload);
+    const hit = _cache.get(key);
+    if (hit && Date.now() - hit.at < ttl) return clone(hit.data);
+    if (hit) {
+      // Stale-while-revalidate: tampilkan data lama seketika, perbarui di latar belakang.
+      fetchFresh(action, payload, key).then((fresh) => {
+        if (JSON.stringify(fresh) !== JSON.stringify(hit.data)) {
+          try { window.dispatchEvent(new CustomEvent('api:refresh', { detail: { action, key } })); } catch (e) {}
+        }
+      }).catch(() => {});
+      return clone(hit.data);
+    }
+    return clone(await fetchFresh(action, payload, key));
   }
-  function invalidateCache() { _cache.clear(); }
+  function invalidateCache(prefix) {
+    if (prefix) bustCache(prefix);
+    else { _cache.clear(); _inflight.clear(); }
+  }
 
   const Api = {
     isRemote: () => true,
@@ -74,11 +108,13 @@
     async login(username, password) {
       const data = await call('auth.login', { username, password });
       session.token = data.token; session.user = data.user;
+      _cache.clear();
       return data.user;
     },
     logout() {
       try { call('auth.logout', {}); } catch (e) {}
       session.token = ''; session.user = null;
+      _cache.clear(); _inflight.clear();
     },
     async refreshMe() {
       if (!session.token) return null;
@@ -92,6 +128,10 @@
     },
     call,
     invalidateCache,
+    peek(action, payload) {
+      const hit = _cache.get(cacheKey(action, payload || {}));
+      return hit ? clone(hit.data) : undefined;
+    },
     // convenience wrappers --------------------------------------------------
     reports: {
       slotInfo: (p) => call('reports.slotInfo', p),

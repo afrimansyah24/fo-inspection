@@ -121,12 +121,17 @@
   function closeDrawer() { const d = $('#drawer'); if (d) d.classList.remove('open'); const s = $('#scrim'); if (s) s.classList.remove('open'); }
 
   function bindShellEvents() {
+    document.addEventListener('pointerdown', (ev) => {
+      const nav = ev.target.closest('[data-nav]');
+      if (nav && App.prefetchRoute) App.prefetchRoute(nav.dataset.nav);
+    }, { passive: true });
     document.addEventListener('click', (ev) => {
       const nav = ev.target.closest('[data-nav]');
       if (nav) {
         closeDrawer();
         const dest = nav.dataset.nav;
         updateNavActive(dest === 'form' ? 'start' : dest);
+        if (App.prefetchRoute) App.prefetchRoute(dest);
         App.go(App.routeHash(dest));
         return;
       }
@@ -226,7 +231,7 @@
   function pageSkeleton() {
     return `<div class="page-skeleton" aria-hidden="true"><div class="sk-line skeleton"></div><div class="sk-block skeleton"></div><div class="sk-line skeleton" style="width:42%;max-width:200px"></div><div class="sk-block skeleton" style="height:88px"></div></div>`;
   }
-  function wireMainChrome(main, route, sub) {
+  function wireMainChrome(main, route, sub, keepScroll) {
     const isSub = isSubRoute(route, sub);
     let bt = $('#bottom-tabs');
     if (!bt) { bt = h('<nav class="bottom-tabs" id="bottom-tabs"></nav>'); document.body.appendChild(bt); }
@@ -238,8 +243,33 @@
     const db = $('#btn-drawer'); if (db) db.onclick = openDrawer;
     const back = main.querySelector('[data-act="back"]');
     if (back) back.onclick = () => (history.length > 1 ? history.back() : App.go('#/dashboard'));
-    window.scrollTo(0, 0);
+    if (!keepScroll) window.scrollTo(0, 0);
   }
+  // Route yang datanya sudah tersedia di cache → render langsung tanpa skeleton.
+  App.isRouteWarm = (route, sub) => {
+    if (sub) return false;
+    if (route === 'maintenance') return !!(Api.peek && Api.peek('maintenance.list', {}) && Api.peek('logsheet.areas.list', {}));
+    if (route === 'shutdown') return !!(Api.peek && Api.peek('shutdown.list', {}) && Api.peek('logsheet.areas.list', {}));
+    if (route === 'dashboard' || route === 'dashboardAdmin' || route === 'dashboardCro') return !!(App.state.summary || (Api.peek && Api.peek('dashboard.summary', {})));
+    if (route === 'reports') return !!(Api.peek && Api.peek('reports.list', { mineOnly: false }));
+    return false;
+  };
+  App.prefetchRoute = (route) => {
+    if (!route || !App.state.user) return;
+    const safe = (p) => p.catch(() => {});
+    if (route === 'maintenance') {
+      safe(Api.logsheet.areasList());
+      safe(Api.maintenance.list({}));
+      safe(Api.shutdown.list({}));
+    } else if (route === 'shutdown') {
+      safe(Api.logsheet.areasList());
+      safe(Api.shutdown.list({}));
+    } else if (route === 'dashboard' || route === 'start') {
+      safe(Api.dashboard.summary());
+    } else if (route === 'reports') {
+      safe(Api.reports.list({ mineOnly: false }));
+    }
+  };
   function paintShellEarly(route, sub) {
     const main = $('#main');
     if (!main) return;
@@ -251,7 +281,8 @@
     if (route === 'shutdown' && sub && App.afterRender.shutdownItem) App.afterRender.shutdownItem();
     else if (App.afterRender[route]) App.afterRender[route](params);
   }
-  App.paintMain = async (route, sub, params, gen) => {
+  App.paintMain = async (route, sub, params, gen, opts) => {
+    opts = opts || {};
     const isSub = isSubRoute(route, sub);
     let html = '';
     const page = sub ? (route + '.' + sub) : route;
@@ -266,9 +297,11 @@
     const main = $('#main');
     if (!main) return;
     const body = $('.page-body', main);
+    const scrollY = window.scrollY;
     if (body) body.innerHTML = html;
     else main.innerHTML = `${mobileTopHtml(route, isSub)}<div class="page-body">${html}</div>`;
-    wireMainChrome(main, route, sub);
+    wireMainChrome(main, route, sub, !!opts.keepScroll);
+    if (opts.keepScroll) window.scrollTo(0, scrollY);
     runAfterRender(route, sub, params);
   };
 
@@ -308,7 +341,7 @@
     if (!$('#main')) App.mountShell();
     const gen = ++App._renderGen;
     updateNavActive(route);
-    paintShellEarly(route, sub);
+    if (!App.isRouteWarm(route, sub)) paintShellEarly(route, sub);
     const main = $('#main');
     const dashRoutes = ['dashboard', 'reports', 'findings', 'maintenance', 'shutdown'];
     void App.refreshSummary(dashRoutes.indexOf(route) >= 0).then(() => {
@@ -322,8 +355,31 @@
       main.innerHTML = `<div class="mobile-top"></div><div class="page-body"><div class="glass card">Gagal memuat halaman: ${esc(e.message || 'error')}</div></div>`;
     }
   };
+  // Render ulang senyap setelah data latar belakang (stale-while-revalidate) berubah.
+  let _softTimer = null;
+  function scheduleSoftRender() {
+    clearTimeout(_softTimer);
+    _softTimer = setTimeout(() => {
+      if (!App.state.user || App.state.route === 'login') return;
+      if (document.querySelector('.modal-back.open')) return;
+      if (document.querySelector('#overlay-root .modal-back.open, #overlay-root .modal')) return;
+      const ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      const { route, sub, params } = App.parseHash();
+      if (route !== App.state.route || sub !== App.state.sub) return;
+      if (isSubRoute(route, sub)) return;
+      const summary = Api.peek && Api.peek('dashboard.summary', {});
+      if (summary) App.state.summary = summary;
+      const gen = ++App._renderGen;
+      App.paintMain(route, sub, params, gen, { keepScroll: true }).catch(() => {});
+    }, 250);
+  }
+  window.addEventListener('api:refresh', scheduleSoftRender);
   App.afterRender = {};
-  App.views = {};
+  // PENTING: jangan pernah menimpa App.views dari app.js — app.js dimuat lebih dulu,
+  // sedangkan view (dashboard/start/...) didaftarkan oleh file lain setelahnya.
+  // (Sebelumnya `App.views = {}` di sini mengosongkan pendaftaran view dan memicu
+  //  "Halaman tidak ditemukan" pada klik navigasi.)
 
   App._summaryAt = 0;
   App.refreshSummary = async (force) => {
