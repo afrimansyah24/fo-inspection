@@ -13,14 +13,15 @@
   // ---------- dates ----------
   const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
   const MON_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const monList = () => (window.I18n && I18n.lang === 'en') ? MON_EN : MON;
   U.pad = (n) => String(n).padStart(2, '0');
   U.todayStr = (d) => { d = d || new Date(); return `${d.getFullYear()}-${U.pad(d.getMonth() + 1)}-${U.pad(d.getDate())}`; };
   U.parseDate = (s) => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, m - 1, d); };
-  U.fmtDate = (s) => { if (!s) return '—'; const d = U.parseDate(s); return `${U.pad(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()}`; };
-  U.fmtDateShort = (s) => { if (!s) return '—'; const d = U.parseDate(s); return `${d.getDate()} ${MON[d.getMonth()]}`; };
+  U.fmtDate = (s) => { if (!s) return '—'; const d = U.parseDate(s); const m = monList(); return `${U.pad(d.getDate())} ${m[d.getMonth()]} ${d.getFullYear()}`; };
+  U.fmtDateShort = (s) => { if (!s) return '—'; const d = U.parseDate(s); const m = monList(); return `${d.getDate()} ${m[d.getMonth()]}`; };
   U.fmtPdfDate = (s) => { if (!s) return ''; const d = U.parseDate(s); return `${U.pad(d.getDate())}-${MON_EN[d.getMonth()]}-${String(d.getFullYear()).slice(-2)}`; };
   U.addDays = (s, n) => { const d = U.parseDate(s); d.setDate(d.getDate() + n); return U.todayStr(d); };
-  U.fmtDateTime = (iso) => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return String(iso); return `${U.pad(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()} · ${U.pad(d.getHours())}:${U.pad(d.getMinutes())}`; };
+  U.fmtDateTime = (iso) => { if (!iso) return '—'; const d = new Date(iso); if (isNaN(d)) return String(iso); const m = monList(); return `${U.pad(d.getDate())} ${m[d.getMonth()]} ${d.getFullYear()} · ${U.pad(d.getHours())}:${U.pad(d.getMinutes())}`; };
   U.fmtTime = (iso) => { const d = new Date(iso); return `${U.pad(d.getHours())}:${U.pad(d.getMinutes())}`; };
   U.nowIso = () => new Date().toISOString();
 

@@ -200,6 +200,8 @@ select.input{appearance:auto}
 .login-title{font-family:var(--font-head);font-weight:800;font-size:26px;line-height:1.12;color:#F4F7FC;margin:0;letter-spacing:.01em}
 .login-doubleflash{margin-top:6px;font-family:var(--font-head);font-weight:800;font-size:12.5px;letter-spacing:.22em;text-transform:uppercase;color:var(--gold);padding:5px 14px;border:1px solid rgba(242,183,5,.45);border-radius:999px;background:rgba(242,183,5,.08)}
 .login-foot{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:18px;font-size:12px;color:var(--outline)}
+.login-lang{display:flex;justify-content:flex-end;margin-bottom:6px}
+.login-lang .seg button{padding:6px 14px;min-height:32px;font-size:12.5px}
 .demo-hint{margin-top:14px;padding:10px 12px;border-radius:12px;background:var(--gold-soft);color:#5b4400;font-size:12.5px}
 
 /* ---------- start inspection ---------- */

@@ -913,7 +913,13 @@
     if (admin) tabs.push(`<button class="${settingsTab === 'users' ? 'active' : ''}" data-st="users">Kelola Akun FO/CRO</button>`, `<button class="${settingsTab === 'wa' ? 'active' : ''}" data-st="wa">WhatsApp</button>`, `<button class="${settingsTab === 'templates' ? 'active' : ''}" data-st="templates">Template Form</button>`);
     let body = '';
     if (settingsTab === 'profile') {
-      body = `<div class="glass card" style="max-width:560px"><div class="card-title">Profil Pengguna</div><div class="grid g-2 mt-12"><div><div class="small muted">Nama</div><b>${esc(u.name)}</b></div><div><div class="small muted">ID Badge / Username</div><b class="mono">${esc(u.id_badge)}</b></div><div><div class="small muted">Grup / Crew</div><b>${esc(u.crew || '—')}</b></div><div><div class="small muted">Peran</div><b>${esc(U.roleLabel[u.role] || u.role)}</b></div><div><div class="small muted">Area PIC</div><b>${esc((u.area_pic || []).join(', ') || '—')}</b></div></div>
+      const curLang = (window.I18n && I18n.lang) || 'id';
+      body = `<div class="glass card" style="max-width:560px"><div class="card-title">Bahasa / Language</div><div class="small muted mt-8">Pilih bahasa tampilan aplikasi.</div>
+        <div class="seg mt-12" id="set-lang" role="group" aria-label="Bahasa / Language">
+          <button type="button" data-lang="id" class="${curLang === 'en' ? '' : 'active'}">Bahasa Indonesia</button>
+          <button type="button" data-lang="en" class="${curLang === 'en' ? 'active' : ''}">English</button>
+        </div></div>
+      <div class="glass card mt-16" style="max-width:560px"><div class="card-title">Profil Pengguna</div><div class="grid g-2 mt-12"><div><div class="small muted">Nama</div><b>${esc(u.name)}</b></div><div><div class="small muted">ID Badge / Username</div><b class="mono">${esc(u.id_badge)}</b></div><div><div class="small muted">Grup / Crew</div><b>${esc(u.crew || '—')}</b></div><div><div class="small muted">Peran</div><b>${esc(U.roleLabel[u.role] || u.role)}</b></div><div><div class="small muted">Area PIC</div><b>${esc((u.area_pic || []).join(', ') || '—')}</b></div></div>
         ${u.must_change_password ? '<div class="demo-hint">Wajib ganti password saat login pertama.</div>' : ''}
         <div class="divider"></div><div class="card-title">Ganti Password</div>
         <div class="field"><label>Password lama</label><input class="input" type="password" id="pw-old"></div>
@@ -941,6 +947,11 @@
   };
   App.afterRender.settings = () => {
     $$('[data-st]').forEach((b) => b.onclick = () => { settingsTab = b.dataset.st; App.render(); });
+    $$('#set-lang button').forEach((b) => b.onclick = () => {
+      if (window.I18n) I18n.setLang(b.dataset.lang);
+      $$('#set-lang button').forEach((x) => x.classList.toggle('active', x === b));
+      App.render();
+    });
     const pw = $('#pw-save'); if (pw) pw.onclick = async () => {
       const o = $('#pw-old').value, n = $('#pw-new').value, n2 = $('#pw-new2').value;
       if (n !== n2) { U.toast('Password baru tidak sama', 'err'); return; }

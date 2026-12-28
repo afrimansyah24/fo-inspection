@@ -156,6 +156,10 @@
         </div>
       </section>
       <section class="login-right">
+        <div class="login-lang"><div class="seg" id="lg-lang" role="group" aria-label="Bahasa / Language">
+          <button type="button" data-lang="id" class="${(window.I18n && I18n.lang) === 'en' ? '' : 'active'}">ID</button>
+          <button type="button" data-lang="en" class="${(window.I18n && I18n.lang) === 'en' ? 'active' : ''}">EN</button>
+        </div></div>
         <form id="login-form" autocomplete="on">
           <div class="field"><label for="lg-user">Username (ID Badge)</label>
             <input id="lg-user" class="input" name="username" placeholder="ID Badge / username Anda" autocomplete="username" required></div>
@@ -163,14 +167,20 @@
             <div class="pw-row"><input id="lg-pass" class="input" name="password" type="password" placeholder="Masukkan password" autocomplete="current-password" required>
               <button type="button" class="btn btn-ghost btn-icon" id="toggle-pw" aria-label="Tampilkan password">${icon('search')}</button></div></div>
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
-          <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk ${icon('chevron', 16)}</button>
+          <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px"><span class="btn-txt">Masuk</span><span class="btn-tail">${icon('chevron', 16)}</span></button>
         </form>
-        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.5.0</span></div>
+        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.6.0</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
+    $$('#lg-lang button').forEach((b) => b.onclick = () => {
+      if (window.I18n) I18n.setLang(b.dataset.lang);
+      $$('#lg-lang button').forEach((x) => x.classList.toggle('active', x === b));
+    });
     $('#login-form').onsubmit = async (e) => {
       e.preventDefault(); const err = $('#lg-err'); err.style.display = 'none';
-      const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true; btn.textContent = 'Memeriksa…';
+      const btn = e.target.querySelector('button[type=submit]'); btn.disabled = true;
+      const txtEl = btn.querySelector('.btn-txt');
+      if (txtEl) txtEl.textContent = (window.I18n ? I18n.t('Memeriksa…') : 'Memeriksa…');
       try {
         const u = await Api.login($('#lg-user').value.trim(), $('#lg-pass').value);
         App.state.user = u;
@@ -180,7 +190,7 @@
         await App.boot();
         await App.render();
       } catch (ex) { err.textContent = ex.message || 'Login gagal'; err.style.display = 'block'; }
-      btn.disabled = false; btn.textContent = 'Masuk';
+      btn.disabled = false; if (txtEl) txtEl.textContent = (window.I18n ? I18n.t('Masuk') : 'Masuk');
     };
   };
 
