@@ -169,7 +169,7 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px"><span class="btn-txt">Masuk</span><span class="btn-tail">${icon('chevron', 16)}</span></button>
         </form>
-        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.6.0</span></div>
+        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.6.1</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $$('#lg-lang button').forEach((b) => b.onclick = () => {
@@ -808,8 +808,8 @@
         <div class="mono small mt-12" style="word-break:break-all;color:var(--muted)">${esc(token)}</div>
       </div>
       <div class="flex gap-8 mt-20 flex-col">
-        <button type="button" class="btn btn-gold btn-block" id="scan-ok">${icon('check')} Benar — lanjutkan inspeksi</button>
-        <button type="button" class="btn btn-ghost btn-block" id="scan-retry">${icon('search')} Salah — scan barcode lagi</button>
+        <button type="button" class="btn btn-gold btn-block" id="scan-ok">${icon('check')} Benar — lanjutkan</button>
+        <button type="button" class="btn btn-ghost btn-block" id="scan-retry">${icon('search')} Salah — kembali</button>
       </div>
     `);
     const ok = $('#scan-ok', root);
