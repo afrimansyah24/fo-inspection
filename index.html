@@ -3,13 +3,34 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>AMMAN FO Inspection</title>
-  <meta http-equiv="refresh" content="0; url=./frontend/index.html">
+  <title>Double Flash — FO Inspection</title>
   <link rel="canonical" href="./frontend/index.html">
-  <script>location.replace('./frontend/index.html' + location.hash);</script>
-  <style>body{font-family:system-ui,sans-serif;background:#0B1C30;color:#fff;display:grid;place-items:center;min-height:100vh;margin:0}a{color:#F2B705}</style>
+  <link rel="icon" href="./frontend/assets/img/favicon.png" type="image/png">
+  <style>
+    *{box-sizing:border-box}
+    body{font-family:'Mulish',system-ui,-apple-system,'Segoe UI',sans-serif;background:radial-gradient(circle at 50% 30%,#132840 0%,#0B1C30 55%,#081625 100%);color:#EAF1FF;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center;overflow:hidden}
+    .splash{display:flex;flex-direction:column;align-items:center;gap:20px;animation:splashIn .55s ease both}
+    .splash-logo{width:min(240px,58vw);height:auto;border-radius:18px;box-shadow:0 28px 60px -22px rgba(0,0,0,.7),0 0 0 1px rgba(255,255,255,.14);display:block}
+    .splash-text{font-size:14px;letter-spacing:.04em;color:#B9C7DB}
+    .splash-text b{color:#F2B705;font-weight:800}
+    .splash-bar{width:132px;height:3px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden}
+    .splash-bar i{display:block;height:100%;width:40%;border-radius:999px;background:#F2B705;animation:splashBar 1s ease-in-out infinite}
+    @keyframes splashIn{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+    @keyframes splashBar{0%{transform:translateX(-110%)}100%{transform:translateX(340%)}}
+    @media (prefers-reduced-motion:reduce){.splash{animation:none}.splash-bar i{animation:none;width:100%}}
+  </style>
 </head>
 <body>
-  <p>Membuka AMMAN FO Inspection… <a href="./frontend/index.html">Klik jika tidak dialihkan</a></p>
+  <div class="splash">
+    <img class="splash-logo" src="./frontend/assets/img/logo-doubleflash-512.png" alt="Double Flash">
+    <div class="splash-text">Membuka <b>FO Inspection</b>…</div>
+    <div class="splash-bar" aria-hidden="true"><i></i></div>
+  </div>
+  <script>
+    (function () {
+      var target = './frontend/index.html' + location.hash;
+      setTimeout(function () { location.replace(target); }, 600);
+    })();
+  </script>
 </body>
 </html>

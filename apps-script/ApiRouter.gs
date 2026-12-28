@@ -883,9 +883,14 @@ var ApiRouter_ = (function () {
   handlers['maintenance.createManual'] = function (db, cur, p) {
     Auth_.needRole(cur, 'FO', 'CRO', 'ADMIN');
     var plant = String(p.plant_area || p.smelter_area || '').trim().toUpperCase();
-    var section = String(p.section_code || p.area_code || '').trim().toUpperCase();
-    if (!section && p.area && ['FSF', 'FCF', 'GH'].indexOf(String(p.area).toUpperCase()) < 0) {
-      section = String(p.area).trim().toUpperCase();
+    var section = String(p.section_code || p.area_code || p.equipment_key || '').trim().toUpperCase();
+    if (p.area) {
+      var areaUp = String(p.area).trim().toUpperCase();
+      if (['FSF', 'FCF', 'GH'].indexOf(areaUp) >= 0) {
+        if (!plant) plant = areaUp;
+      } else if (!section) {
+        section = areaUp;
+      }
     }
     if (!section) throw new Error('Area (kode section, mis. PS01) wajib dipilih');
     if (!plant) plant = Logsheet_.plantForSection(db, section, plant) || 'FSF';
@@ -897,6 +902,17 @@ var ApiRouter_ = (function () {
     if (!eqName) throw new Error('Equipment wajib dipilih');
     var la = (db.logsheet_areas || []).find(function (a) { return (a.code || '').toUpperCase() === plant; });
     var logsheetAreaId = (la && la.area_id) || p.logsheet_area_id || '';
+    var equipmentId = String(p.equipment_id || '').trim();
+    if (!equipmentId && logsheetAreaId) {
+      var tagUp = eqName.toUpperCase();
+      var eqHit = (db.logsheet_equipment || []).find(function (e) {
+        if (e.active === false || e.area_id !== logsheetAreaId) return false;
+        if (section && String(e.section_code || '').toUpperCase() !== section) return false;
+        var nm = String(e.name || '').toUpperCase();
+        return nm.indexOf(tagUp) >= 0 || String(e.equipment_id || '').toUpperCase() === tagUp;
+      });
+      if (eqHit) equipmentId = eqHit.equipment_id;
+    }
     var area = plant;
     var eqKey = section;
     var fid = tickNum('FND', db.findings, 'finding_id');
@@ -912,7 +928,7 @@ var ApiRouter_ = (function () {
     var titleBase = eqName ? (eqName + ' — ') : '';
     var ticket = {
       ticket_id: tid, finding_id: fid, area: area, equipment_key: eqKey || '', equipment_name: eqName,
-      equipment_id: p.equipment_id || '', logsheet_area_id: logsheetAreaId || p.logsheet_area_id || '',
+      equipment_id: equipmentId || p.equipment_id || '', logsheet_area_id: logsheetAreaId || p.logsheet_area_id || '',
       title: titleBase + desc.substring(0, 80),
       param_label: eqName || 'Temuan manual', reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
       severity: p.severity || 'MEDIUM',
@@ -931,9 +947,14 @@ var ApiRouter_ = (function () {
   handlers['shutdown.createManual'] = function (db, cur, p) {
     Auth_.needRole(cur, 'CRO', 'ADMIN');
     var plant = String(p.plant_area || p.smelter_area || '').trim().toUpperCase();
-    var section = String(p.section_code || p.area_code || '').trim().toUpperCase();
-    if (!section && p.area && ['FSF', 'FCF', 'GH'].indexOf(String(p.area).toUpperCase()) < 0) {
-      section = String(p.area).trim().toUpperCase();
+    var section = String(p.section_code || p.area_code || p.equipment_key || '').trim().toUpperCase();
+    if (p.area) {
+      var areaUp2 = String(p.area).trim().toUpperCase();
+      if (['FSF', 'FCF', 'GH'].indexOf(areaUp2) >= 0) {
+        if (!plant) plant = areaUp2;
+      } else if (!section) {
+        section = areaUp2;
+      }
     }
     if (!section) throw new Error('Area (kode section, mis. PS01) wajib dipilih');
     if (!plant) plant = Logsheet_.plantForSection(db, section, plant) || 'FSF';
@@ -945,6 +966,17 @@ var ApiRouter_ = (function () {
     var photos = Photos_.normalizeList(p.photos || [], cur.name);
     var la = (db.logsheet_areas || []).find(function (a) { return (a.code || '').toUpperCase() === plant; });
     var logsheetAreaId = (la && la.area_id) || p.logsheet_area_id || '';
+    var equipmentId = String(p.equipment_id || '').trim();
+    if (!equipmentId && logsheetAreaId) {
+      var tagUp2 = eqName.toUpperCase();
+      var eqHit2 = (db.logsheet_equipment || []).find(function (e) {
+        if (e.active === false || e.area_id !== logsheetAreaId) return false;
+        if (section && String(e.section_code || '').toUpperCase() !== section) return false;
+        var nm2 = String(e.name || '').toUpperCase();
+        return nm2.indexOf(tagUp2) >= 0 || String(e.equipment_id || '').toUpperCase() === tagUp2;
+      });
+      if (eqHit2) equipmentId = eqHit2.equipment_id;
+    }
     var area = plant;
     var eqKey = section;
     var fid = tickNum('FND', db.findings, 'finding_id');
@@ -960,7 +992,7 @@ var ApiRouter_ = (function () {
     var titleBase = eqName ? (eqName + ' — ') : '';
     var ticket = {
       ticket_id: tid, finding_id: fid, area: area, equipment_key: eqKey || '', equipment_name: eqName,
-      equipment_id: p.equipment_id || '', logsheet_area_id: logsheetAreaId || p.logsheet_area_id || '',
+      equipment_id: equipmentId || p.equipment_id || '', logsheet_area_id: logsheetAreaId || p.logsheet_area_id || '',
       title: titleBase + desc.substring(0, 80),
       param_label: eqName || 'Shutdown manual', reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
       severity: p.severity || 'MEDIUM',

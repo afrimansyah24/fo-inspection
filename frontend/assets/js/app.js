@@ -88,7 +88,7 @@
   function sidebarHtml(route) {
     const c = App.counts(); const u = App.state.user;
     return `<aside class="sidebar glass" style="background:rgba(255,255,255,.66)">
-      <div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.9" alt="AMMAN"><span>FO Inspection</span></div>
+      <div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-doubleflash-512.png?v=1.5.0" alt="AMMAN"><span>FO Inspection</span></div>
       ${App.navForRole(u).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span>${n.countKey && c[n.countKey] ? `<span class="count ${n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : ''}">${c[n.countKey]}</span>` : ''}</button>`).join('')}
       <div class="nav-spacer"></div>
       ${userBlock(u)}
@@ -112,7 +112,7 @@
   };
   function openDrawer() {
     const route = App.state.route;
-    const d = $('#drawer'); d.innerHTML = `<div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.9" alt="AMMAN"><span>FO Inspection</span></div>
+    const d = $('#drawer'); d.innerHTML = `<div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-doubleflash-512.png?v=1.5.0" alt="AMMAN"><span>FO Inspection</span></div>
       ${App.navForRole(App.state.user).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span></button>`).join('')}
       <div class="nav-spacer"></div>${userBlock(App.state.user)}
       <button class="btn btn-ghost mt-8" data-act="logout">${icon('logout')} Keluar</button>`;
@@ -148,20 +148,14 @@
     const root = $('#app');
     root.innerHTML = `<div class="login-wrap"><div class="login-card">
       <section class="login-left">
-        <div class="login-logo-wrap"><img class="login-logo" src="assets/img/logo-amman.png?v=1.3.9" alt="AMMAN"></div>
-        <div class="small" style="color:#B9C7DB">PT Amman Mineral Nusa Tenggara</div>
-        <span class="badge b-gold" style="width:max-content">● Double Flash Smelter</span>
-        <h1>Digitalisasi Inspeksi Field Operator</h1>
-        <p>Catat parameter FSF, FCF, dan Gas Handling 2× per shift, pantau handover antar grup, dan hasilkan PDF resmi 100% sesuai template.</p>
-        <div class="flex" style="flex-direction:column;gap:10px;margin-top:auto">
-          <div class="feature"><span class="dot">${icon('check', 16)}</span><span>Auto-save draft & riwayat 20 versi terakhir</span></div>
-          <div class="feature"><span class="dot">${icon('check', 16)}</span><span>Nilai referensi Akhir Shift sebelumnya tampil otomatis</span></div>
-          <div class="feature"><span class="dot">${icon('check', 16)}</span><span>Finding langsung menjadi tiket Maintenance & Shutdown</span></div>
+        <div class="login-logo-wrap"><img class="login-logo" src="assets/img/logo-doubleflash-512.png?v=1.5.0" alt="Double Flash"></div>
+        <div class="login-brand-text">
+          <span class="login-org">PT Amman Mineral Industri</span>
+          <h1 class="login-title">Field Operator Inspection</h1>
+          <span class="login-doubleflash">Double Flash</span>
         </div>
       </section>
       <section class="login-right">
-        <h2 style="font-size:24px;margin-top:0">Selamat Datang</h2>
-        <p class="muted small">Masuk dengan username dan password Anda untuk melanjutkan.</p>
         <form id="login-form" autocomplete="on">
           <div class="field"><label for="lg-user">Username (ID Badge)</label>
             <input id="lg-user" class="input" name="username" placeholder="ID Badge / username Anda" autocomplete="username" required></div>
@@ -169,9 +163,9 @@
             <div class="pw-row"><input id="lg-pass" class="input" name="password" type="password" placeholder="Masukkan password" autocomplete="current-password" required>
               <button type="button" class="btn btn-ghost btn-icon" id="toggle-pw" aria-label="Tampilkan password">${icon('search')}</button></div></div>
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
-          <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk & Pilih Sesi Inspeksi ${icon('chevron', 16)}</button>
+          <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px">Masuk ${icon('chevron', 16)}</button>
         </form>
-        <div class="flex justify-between small muted mt-16"><span>Sesi tidak disimpan — tutup tab/browser lalu buka lagi wajib login. Draft laporan tetap tersimpan di server untuk akun Anda.</span><span class="mono">v1.4.1</span></div>
+        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.5.0</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $('#login-form').onsubmit = async (e) => {
@@ -186,7 +180,7 @@
         await App.boot();
         await App.render();
       } catch (ex) { err.textContent = ex.message || 'Login gagal'; err.style.display = 'block'; }
-      btn.disabled = false; btn.textContent = 'Masuk & Pilih Sesi Inspeksi';
+      btn.disabled = false; btn.textContent = 'Masuk';
     };
   };
 
@@ -226,7 +220,7 @@
     const topMeta = u.crew ? `Grup ${esc(u.crew)}` : esc(U.roleLabel[u.role] || u.role);
     return `<div class="mobile-top">${isSub
       ? `<button class="btn btn-ghost btn-icon" data-act="back" aria-label="Kembali">${icon('chevron')}</button><div class="grow min-w-0"><b class="mobile-top-title">${esc(App.state.title || 'AMMAN FO Inspection')}</b></div>`
-      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img class="brand-logo" src="assets/img/logo-amman.png?v=1.3.9" alt="AMMAN"><div class="grow min-w-0"><b class="mobile-top-title">FO Inspection</b><div class="small muted text-ellipsis">${esc(topName)} · ${topMeta}</div></div>`}</div>`;
+      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img class="brand-logo" src="assets/img/logo-doubleflash-512.png?v=1.5.0" alt="AMMAN"><div class="grow min-w-0"><b class="mobile-top-title">FO Inspection</b><div class="small muted text-ellipsis">${esc(topName)} · ${topMeta}</div></div>`}</div>`;
   }
   function pageSkeleton() {
     return `<div class="page-skeleton" aria-hidden="true"><div class="sk-line skeleton"></div><div class="sk-block skeleton"></div><div class="sk-line skeleton" style="width:42%;max-width:200px"></div><div class="sk-block skeleton" style="height:88px"></div></div>`;
