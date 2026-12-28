@@ -19,7 +19,13 @@
     const text = await res.text();
     let json;
     try { json = JSON.parse(text); } catch (e) { throw new Error('Respons server tidak valid: ' + text.slice(0, 160)); }
-    if (!json.ok) throw new Error(json.error || 'Terjadi kesalahan pada server');
+    if (!json.ok) {
+      const err = json.error || 'Terjadi kesalahan pada server';
+      if (/Aksi tidak dikenal:/i.test(err) && /createManual|manualOptions|moveToShutdown/i.test(action)) {
+        throw new Error(err + '. Backend belum ter-deploy terbaru — jalankan clasp push lalu Deploy Web App baru di Apps Script.');
+      }
+      throw new Error(err);
+    }
     return json.data;
   }
 
@@ -31,6 +37,7 @@
     'shutdown.list': 14000,
     'findings.list': 14000,
     'logsheet.areas.list': 180000,
+    'logsheet.manualOptions': 120000,
     'reports.list': 10000,
     'settings.get': 120000,
     'workbook.data': 45000,
@@ -195,6 +202,7 @@
       equipmentCreate: (p) => call('logsheet.equipment.create', p),
       equipmentUpdate: (p) => call('logsheet.equipment.update', p),
       resolve: (qr) => call('logsheet.resolve', { qr_token: qr }),
+      manualOptions: () => call('logsheet.manualOptions', {}),
       seed: () => call('logsheet.seed', {}),
     },
   };

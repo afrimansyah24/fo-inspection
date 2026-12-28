@@ -259,10 +259,12 @@
     const safe = (p) => p.catch(() => {});
     if (route === 'maintenance') {
       safe(Api.logsheet.areasList());
+      safe(Api.logsheet.manualOptions());
       safe(Api.maintenance.list({}));
       safe(Api.shutdown.list({}));
     } else if (route === 'shutdown') {
       safe(Api.logsheet.areasList());
+      safe(Api.logsheet.manualOptions());
       safe(Api.shutdown.list({}));
     } else if (route === 'dashboard' || route === 'start') {
       safe(Api.dashboard.summary());

@@ -301,6 +301,15 @@ step('findings.list', () => { const r = call('findings.list', {}, foToken); ok('
 let mtToken = '';
 step('login admin (bukan maintenance)', () => { const r = call('auth.login', { username: 'admin', password: 'admin' }); mtToken = r.ok ? r.data.token : ''; ok('login admin admin/admin', r.ok, r.error); });
 step('maintenance.list', () => { const r = call('maintenance.list', {}, mtToken); ok('maintenance.list', r.ok && r.data.tickets.length === 1, r.error); });
+step('logsheet.manualOptions', () => {
+  const r = call('logsheet.manualOptions', {}, foToken);
+  ok('logsheet.manualOptions', r.ok && Array.isArray(r.data.sections) && Array.isArray(r.data.equipment), r.error);
+});
+step('maintenance.createManual', () => {
+  const r = call('maintenance.createManual', { plant_area: 'FSF', section_code: 'PS01', equipment_name: 'FA1001', description: 'Uji temuan manual', severity: 'LOW' }, foToken);
+  ok('maintenance.createManual', r.ok && r.data.ticket && r.data.ticket.ticket_id, r.error);
+});
+
 step('maintenance.get', () => { const r = call('maintenance.get', { ticket_id: 'MT-0001' }, mtToken); ok('maintenance.get', r.ok && r.data.ticket.ticket_id === 'MT-0001' && r.data.finding && r.data.finding.finding_id === 'FND-0001', r.error); });
 step('maintenance.update → IN_PROGRESS', () => {
   const r = call('maintenance.update', { ticket_id: 'MT-0001', status: 'IN_PROGRESS', progress: 50, note: 'mulai', pic_maintenance: 'Budi' }, mtToken);
@@ -329,7 +338,7 @@ step('data persisted to sheets', () => {
   const users = ss.getSheetByName('Users');
   ok('Users sheet hanya admin + trial (akun uji dihapus)', users.getLastRow() === 3, 'lastRow=' + users.getLastRow() + ' rows=' + JSON.stringify(users.rows.map((r) => (r || [])[0])));
   const tk = ss.getSheetByName('Tickets');
-  ok('Tickets sheet has 1 row', tk.getLastRow() === 2, 'lastRow=' + tk.getLastRow());
+  ok('Tickets sheet has rows', tk.getLastRow() >= 2, 'lastRow=' + tk.getLastRow());
 });
 step('auth.logout', () => { const r = call('auth.logout', {}, foToken); ok('logout ok', r.ok, r.error); const r2 = call('auth.me', {}, foToken); ok('token revoked after logout', !r2.ok, r2.error); });
 

@@ -148,6 +148,7 @@ var ApiRouter_ = (function () {
     'logsheet.equipment.list': true,
     'logsheet.equipment.get': true,
     'logsheet.resolve': true,
+    'logsheet.manualOptions': true,
     'shift.context': true,
     'reports.forPdf': true,
     'reports.pdfSpec': true,
@@ -287,6 +288,9 @@ var ApiRouter_ = (function () {
   };
   handlers['logsheet.resolve'] = function (db, u, p) {
     return Logsheet_.resolve(db, p.qr_token || p.token || '');
+  };
+  handlers['logsheet.manualOptions'] = function (db, u) {
+    return Logsheet_.manualCatalog(db);
   };
   handlers['logsheet.seed'] = function (db, cur) {
     Auth_.needRole(cur, 'ADMIN');
@@ -878,17 +882,28 @@ var ApiRouter_ = (function () {
   };
   handlers['maintenance.createManual'] = function (db, cur, p) {
     Auth_.needRole(cur, 'FO', 'CRO', 'ADMIN');
-    var area = p.area;
-    if (!area || ['FSF', 'FCF', 'GH'].indexOf(area) < 0) throw new Error('Area wajib (FSF, FCF, atau GH)');
+    var plant = String(p.plant_area || p.smelter_area || '').trim().toUpperCase();
+    var section = String(p.section_code || p.area_code || '').trim().toUpperCase();
+    if (!section && p.area && ['FSF', 'FCF', 'GH'].indexOf(String(p.area).toUpperCase()) < 0) {
+      section = String(p.area).trim().toUpperCase();
+    }
+    if (!section) throw new Error('Area (kode section, mis. PS01) wajib dipilih');
+    if (!plant) plant = Logsheet_.plantForSection(db, section, plant) || 'FSF';
+    if (['FSF', 'FCF', 'GH'].indexOf(plant) < 0) throw new Error('Plant smelter tidak valid');
     var desc = String(p.description || '').trim();
     if (!desc) throw new Error('Deskripsi wajib diisi');
     var photos = Photos_.normalizeList(p.photos || [], cur.name);
     var eqName = String(p.equipment_name || p.equipment || '').trim();
+    if (!eqName) throw new Error('Equipment wajib dipilih');
+    var la = (db.logsheet_areas || []).find(function (a) { return (a.code || '').toUpperCase() === plant; });
+    var logsheetAreaId = (la && la.area_id) || p.logsheet_area_id || '';
+    var area = plant;
+    var eqKey = section;
     var fid = tickNum('FND', db.findings, 'finding_id');
     var tid = tickNum('MT', db.tickets, 'ticket_id');
     var today = todayStr();
     var fnd = {
-      finding_id: fid, report_id: '', area: area, equipment_key: p.equipment_key || '', equipment_name: eqName,
+      finding_id: fid, report_id: '', area: area, equipment_key: eqKey || p.equipment_key || '', equipment_name: eqName,
       param_id: '', param_label: eqName || 'Temuan manual', value_at_finding: '',
       description: desc, severity: p.severity || 'MEDIUM',
       reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
@@ -896,8 +911,8 @@ var ApiRouter_ = (function () {
     };
     var titleBase = eqName ? (eqName + ' — ') : '';
     var ticket = {
-      ticket_id: tid, finding_id: fid, area: area, equipment_key: '', equipment_name: eqName,
-      equipment_id: '', logsheet_area_id: p.logsheet_area_id || '',
+      ticket_id: tid, finding_id: fid, area: area, equipment_key: eqKey || '', equipment_name: eqName,
+      equipment_id: p.equipment_id || '', logsheet_area_id: logsheetAreaId || p.logsheet_area_id || '',
       title: titleBase + desc.substring(0, 80),
       param_label: eqName || 'Temuan manual', reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
       severity: p.severity || 'MEDIUM',
@@ -915,17 +930,28 @@ var ApiRouter_ = (function () {
   };
   handlers['shutdown.createManual'] = function (db, cur, p) {
     Auth_.needRole(cur, 'CRO', 'ADMIN');
-    var area = p.area;
-    if (!area || ['FSF', 'FCF', 'GH'].indexOf(area) < 0) throw new Error('Area wajib (FSF, FCF, atau GH)');
+    var plant = String(p.plant_area || p.smelter_area || '').trim().toUpperCase();
+    var section = String(p.section_code || p.area_code || '').trim().toUpperCase();
+    if (!section && p.area && ['FSF', 'FCF', 'GH'].indexOf(String(p.area).toUpperCase()) < 0) {
+      section = String(p.area).trim().toUpperCase();
+    }
+    if (!section) throw new Error('Area (kode section, mis. PS01) wajib dipilih');
+    if (!plant) plant = Logsheet_.plantForSection(db, section, plant) || 'FSF';
+    if (['FSF', 'FCF', 'GH'].indexOf(plant) < 0) throw new Error('Plant smelter tidak valid');
     var desc = String(p.description || '').trim();
     if (!desc) throw new Error('Deskripsi wajib diisi');
     var eqName = String(p.equipment_name || p.equipment || '').trim();
+    if (!eqName) throw new Error('Equipment wajib dipilih');
     var photos = Photos_.normalizeList(p.photos || [], cur.name);
+    var la = (db.logsheet_areas || []).find(function (a) { return (a.code || '').toUpperCase() === plant; });
+    var logsheetAreaId = (la && la.area_id) || p.logsheet_area_id || '';
+    var area = plant;
+    var eqKey = section;
     var fid = tickNum('FND', db.findings, 'finding_id');
     var tid = tickNum('MT', db.tickets, 'ticket_id');
     var today = todayStr();
     var fnd = {
-      finding_id: fid, report_id: '', area: area, equipment_key: '', equipment_name: eqName,
+      finding_id: fid, report_id: '', area: area, equipment_key: eqKey || '', equipment_name: eqName,
       param_id: '', param_label: eqName || 'Shutdown manual', value_at_finding: '',
       description: desc, severity: p.severity || 'MEDIUM',
       reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
@@ -933,8 +959,8 @@ var ApiRouter_ = (function () {
     };
     var titleBase = eqName ? (eqName + ' — ') : '';
     var ticket = {
-      ticket_id: tid, finding_id: fid, area: area, equipment_key: '', equipment_name: eqName,
-      equipment_id: '', logsheet_area_id: p.logsheet_area_id || '',
+      ticket_id: tid, finding_id: fid, area: area, equipment_key: eqKey || '', equipment_name: eqName,
+      equipment_id: p.equipment_id || '', logsheet_area_id: logsheetAreaId || p.logsheet_area_id || '',
       title: titleBase + desc.substring(0, 80),
       param_label: eqName || 'Shutdown manual', reporter_user_id: cur.user_id, reporter_name: cur.name, reporter_crew: cur.crew || '',
       severity: p.severity || 'MEDIUM',

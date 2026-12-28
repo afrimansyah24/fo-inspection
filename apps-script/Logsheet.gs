@@ -193,6 +193,83 @@ var Logsheet_ = (function () {
     return added;
   }
 
+  /** Katalog area (section) & tag equipment untuk tiket/shutdown manual. */
+  function manualCatalog(db) {
+    db.logsheet_areas = db.logsheet_areas || [];
+    db.logsheet_equipment = db.logsheet_equipment || [];
+    var tagRe = /\b([A-Z]{2}\d{3,4}[A-Z]?)\b/g;
+    var sections = [];
+    var seenSec = {};
+    var equipment = [];
+    var seenEq = {};
+    function plantOf(areaId) {
+      var ar = db.logsheet_areas.find(function (a) { return a.area_id === areaId; });
+      return (ar && (ar.code || ar.legacy_key)) || '';
+    }
+    db.logsheet_equipment.forEach(function (e) {
+      if (e.active === false) return;
+      var plant = plantOf(e.area_id);
+      var sec = String(e.section_code || '').trim().toUpperCase();
+      if (sec) {
+        var sk = plant + '|' + sec;
+        if (!seenSec[sk]) {
+          seenSec[sk] = 1;
+          sections.push({ plant: plant, code: sec, label: sec });
+        }
+      }
+      var name = String(e.name || '');
+      var tags = [];
+      var m;
+      while ((m = tagRe.exec(name)) !== null) tags.push(m[1]);
+      tagRe.lastIndex = 0;
+      if (!tags.length && name) tags.push(name.length > 48 ? name.substring(0, 48) : name);
+      tags.forEach(function (tag) {
+        var ek = plant + '|' + sec + '|' + tag;
+        if (seenEq[ek]) return;
+        seenEq[ek] = 1;
+        equipment.push({ plant: plant, section: sec, tag: tag, name: name, equipment_id: e.equipment_id || '' });
+      });
+    });
+    (db.tickets || []).forEach(function (t) {
+      var plant = String(t.area || '').trim();
+      var sec = String(t.equipment_key || '').trim().toUpperCase();
+      var eq = String(t.equipment_name || '').trim();
+      if (sec) {
+        var sk2 = plant + '|' + sec;
+        if (!seenSec[sk2]) { seenSec[sk2] = 1; sections.push({ plant: plant, code: sec, label: sec }); }
+      }
+      if (eq) {
+        var ek2 = plant + '|' + sec + '|' + eq;
+        if (!seenEq[ek2]) {
+          seenEq[ek2] = 1;
+          equipment.push({ plant: plant, section: sec, tag: eq, name: eq, equipment_id: t.equipment_id || '' });
+        }
+      }
+    });
+    sections.sort(function (a, b) { return (a.plant + a.code).localeCompare(b.plant + b.code); });
+    equipment.sort(function (a, b) { return (a.plant + a.section + a.tag).localeCompare(b.plant + b.section + b.tag); });
+    return {
+      plants: ['FSF', 'FCF', 'GH'],
+      sections: sections,
+      equipment: equipment,
+    };
+  }
+
+  function plantForSection(db, sectionCode, plantHint) {
+    if (plantHint && ['FSF', 'FCF', 'GH'].indexOf(plantHint) >= 0) return plantHint;
+    var sec = String(sectionCode || '').trim().toUpperCase();
+    if (!sec) return plantHint || 'FSF';
+    var eq = (db.logsheet_equipment || []).find(function (e) {
+      return String(e.section_code || '').toUpperCase() === sec;
+    });
+    if (eq) {
+      var ar = (db.logsheet_areas || []).find(function (a) { return a.area_id === eq.area_id; });
+      var pl = ar && (ar.code || ar.legacy_key);
+      if (pl) return pl;
+    }
+    return plantHint || 'FSF';
+  }
+
   /** Hanya mengisi area/equipment bawaan jika belum ada — tidak menimpa konfigurasi admin. */
   function seedDefaults(db, opts) {
     opts = opts || {};
@@ -224,5 +301,7 @@ var Logsheet_ = (function () {
     seedDefaults: seedDefaults,
     legacyAreaCode: legacyAreaCode,
     templateForEquipment: templateForEquipment,
+    manualCatalog: manualCatalog,
+    plantForSection: plantForSection,
   };
 })();

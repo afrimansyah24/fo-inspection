@@ -123,30 +123,109 @@
     redraw();
     return redraw;
   }
-  function openManualMaintModal() {
-    const draft = { photos: [], severity: 'MEDIUM', area: 'FSF' };
+  const MANUAL_NEW = '__new__';
+  async function getManualCatalog() {
+    if (App._manualCatalog) return App._manualCatalog;
+    try { App._manualCatalog = await Api.logsheet.manualOptions(); }
+    catch (e) { App._manualCatalog = { plants: ['FSF', 'FCF', 'GH'], sections: [], equipment: [] }; }
+    return App._manualCatalog;
+  }
+  function manualPickHtml(prefix, draft) {
+    return `
+      <div class="field mt-12"><label>Plant smelter</label><div class="seg" id="${prefix}-plant">${['FSF', 'FCF', 'GH'].map((a) => `<button type="button" class="${draft.plant === a ? 'active' : ''}" data-a="${a}">${a}</button>`).join('')}</div><div class="small muted mt-4">Memfilter daftar area & equipment</div></div>
+      <div class="field"><label>Area (kode section)</label><select class="input" id="${prefix}-sec"></select><input class="input mt-8" id="${prefix}-sec-new" placeholder="Kode area baru, mis. PS01" style="display:none"></div>
+      <div class="field"><label>Equipment</label><select class="input" id="${prefix}-eq"></select><input class="input mt-8" id="${prefix}-eq-new" placeholder="Kode equipment baru, mis. DR1001" style="display:none"></div>`;
+  }
+  function bindManualPickers(root, draft, catalog, prefix) {
+    const plantSeg = `#${prefix}-plant`;
+    const secSel = $(`#${prefix}-sec`, root);
+    const secNew = $(`#${prefix}-sec-new`, root);
+    const eqSel = $(`#${prefix}-eq`, root);
+    const eqNew = $(`#${prefix}-eq-new`, root);
+    const sections = () => (catalog.sections || []).filter((s) => !draft.plant || s.plant === draft.plant);
+    const equipment = () => (catalog.equipment || []).filter((e) => {
+      if (draft.plant && e.plant !== draft.plant) return false;
+      if (draft.section && e.section !== draft.section) return false;
+      return true;
+    });
+    const fillSelect = (sel, items, valueKey, labelFn, current) => {
+      if (!sel) return;
+      const opts = items.map((it) => {
+        const v = it[valueKey];
+        return `<option value="${esc(v)}"${v === current ? ' selected' : ''}>${esc(labelFn(it))}</option>`;
+      }).join('');
+      sel.innerHTML = `<option value="">— Pilih —</option>${opts}<option value="${MANUAL_NEW}">+ Tambah baru…</option>`;
+    };
+    const syncSection = () => {
+      fillSelect(secSel, sections(), 'code', (s) => s.code, draft.section);
+      if (secNew) { secNew.style.display = draft.sectionMode === 'new' ? '' : 'none'; if (draft.sectionMode !== 'new') secNew.value = ''; }
+    };
+    const syncEq = () => {
+      fillSelect(eqSel, equipment(), 'tag', (e) => `${e.tag}${e.name && e.name !== e.tag ? ` — ${String(e.name).substring(0, 42)}` : ''}`, draft.equipment);
+      if (eqNew) { eqNew.style.display = draft.equipmentMode === 'new' ? '' : 'none'; if (draft.equipmentMode !== 'new') eqNew.value = ''; }
+    };
+    const refresh = () => { syncSection(); syncEq(); };
+    $$(`${plantSeg} button`, root).forEach((b) => {
+      b.onclick = () => {
+        $$(`${plantSeg} button`, root).forEach((x) => x.classList.remove('active'));
+        b.classList.add('active');
+        draft.plant = b.dataset.a; draft.section = ''; draft.equipment = ''; draft.equipment_id = '';
+        draft.sectionMode = ''; draft.equipmentMode = '';
+        refresh();
+      };
+    });
+    if (secSel) secSel.onchange = () => {
+      const v = secSel.value;
+      if (v === MANUAL_NEW) { draft.sectionMode = 'new'; draft.section = ''; }
+      else { draft.sectionMode = ''; draft.section = v; draft.equipment = ''; draft.equipment_id = ''; }
+      syncSection(); syncEq();
+    };
+    if (eqSel) eqSel.onchange = () => {
+      const v = eqSel.value;
+      if (v === MANUAL_NEW) { draft.equipmentMode = 'new'; draft.equipment = ''; draft.equipment_id = ''; }
+      else {
+        draft.equipmentMode = ''; draft.equipment = v;
+        const hit = (catalog.equipment || []).find((e) => e.tag === v && (!draft.section || e.section === draft.section) && (!draft.plant || e.plant === draft.plant));
+        draft.equipment_id = hit && hit.equipment_id ? hit.equipment_id : '';
+      }
+      syncEq();
+    };
+    refresh();
+    return () => {
+      let section = draft.section;
+      if (draft.sectionMode === 'new') section = (secNew && secNew.value ? secNew.value : '').trim().toUpperCase();
+      let equipment = draft.equipment;
+      if (draft.equipmentMode === 'new') equipment = (eqNew && eqNew.value ? eqNew.value : '').trim();
+      return { plant_area: draft.plant, section_code: section, equipment_name: equipment, equipment_id: draft.equipment_id || undefined };
+    };
+  }
+  async function openManualMaintModal() {
+    const catalog = await getManualCatalog();
+    const draft = { photos: [], severity: 'MEDIUM', plant: 'FSF', section: '', equipment: '', equipment_id: '' };
     const root = Registry.overlayModal(`
       <div class="modal-head"><div class="card-title">${icon('plus', 15)} Tambah Temuan Manual</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
-      <div class="small muted">Tiket baru tanpa logsheet — area, equipment, dan deskripsi wajib.</div>
-      <div class="field mt-12"><label>Area smelter</label><div class="seg" id="mm-area">${['FSF', 'FCF', 'GH'].map((a) => `<button type="button" class="${draft.area === a ? 'active' : ''}" data-a="${a}">${a}</button>`).join('')}</div></div>
-      <div class="field"><label>Equipment</label><input class="input" id="mm-eq" placeholder="Nama equipment / lokasi"></div>
+      <div class="small muted">Tiket baru tanpa logsheet — pilih area section & equipment dari master, atau tambah baru.</div>
+      ${manualPickHtml('mm', draft)}
       <div class="field"><label>Deskripsi temuan</label><textarea class="input" id="mm-desc" rows="3" placeholder="Jelaskan kondisi…"></textarea></div>
       <div class="field"><label>Severitas</label><div class="seg" id="mm-sev">${['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((s) => `<button type="button" class="${draft.severity === s ? 'active' : ''}" data-s="${s}">${s}</button>`).join('')}</div></div>
       <div class="field"><label>Foto (opsional, maks. 5)</label><div class="flex gap-8 wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Kamera<input type="file" id="mm-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Galeri<input type="file" id="mm-file2" accept="image/*" hidden></label></div><div class="photo-grid mt-8" id="mm-photos"></div></div>
       <button class="btn btn-gold btn-block mt-16" id="mm-save">${icon('check')} Simpan Tiket</button>`);
     Registry.bindOverlayClose(root);
-    $$('#mm-area button', root).forEach((b) => b.onclick = () => { $$('#mm-area button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); draft.area = b.dataset.a; });
+    const readPick = bindManualPickers(root, draft, catalog, 'mm');
     $$('#mm-sev button', root).forEach((b) => b.onclick = () => { $$('#mm-sev button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); draft.severity = b.dataset.s; });
     const redraw = manualPhotoGrid(root, draft, '#mm-photos');
     const onPick = async (e) => { await pushManualPhotos(e.target.files, draft); e.target.value = ''; redraw(); };
     $('#mm-file', root).onchange = onPick; $('#mm-file2', root).onchange = onPick;
     $('#mm-save', root).onclick = async () => {
       const desc = ($('#mm-desc', root).value || '').trim();
-      const eq = ($('#mm-eq', root).value || '').trim();
+      const pick = readPick();
+      if (!pick.section_code) { U.toast('Area (section) wajib dipilih atau diisi', 'err'); return; }
+      if (!pick.equipment_name) { U.toast('Equipment wajib dipilih atau diisi', 'err'); return; }
       if (!desc) { U.toast('Deskripsi wajib diisi', 'err'); return; }
       try {
-        const r = await Api.maintenance.createManual({ area: draft.area, equipment_name: eq, description: desc, severity: draft.severity, photos: draft.photos });
+        const r = await Api.maintenance.createManual({ ...pick, description: desc, severity: draft.severity, photos: draft.photos });
         App.invalidateSummary();
+        App._manualCatalog = null;
         root.innerHTML = '';
         U.toast('Tiket manual dibuat', 'ok');
         if (r && r.ticket && r.ticket.ticket_id) App.go('#/ticket/' + r.ticket.ticket_id);
@@ -154,35 +233,38 @@
       } catch (e) { U.toast(e.message, 'err'); }
     };
   }
-  function openShutdownManualModal() {
-    const draft = { photos: [], severity: 'MEDIUM', area: 'FSF' };
+  async function openShutdownManualModal() {
+    const catalog = await getManualCatalog();
+    const draft = { photos: [], severity: 'MEDIUM', plant: 'FSF', section: '', equipment: '', equipment_id: '' };
     const defDate = U.addDays(U.todayStr(), 7);
     const root = Registry.overlayModal(`
       <div class="modal-head"><div class="card-title">${icon('power', 15)} Tambah Item Shutdown Manual</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
-      <div class="small muted">Langsung masuk antrean shutdown — untuk pekerjaan yang hanya bisa saat shutdown.</div>
-      <div class="field mt-12"><label>Area smelter</label><div class="seg" id="shm-area">${['FSF', 'FCF', 'GH'].map((a) => `<button type="button" class="${draft.area === a ? 'active' : ''}" data-a="${a}">${a}</button>`).join('')}</div></div>
-      <div class="field"><label>Equipment</label><input class="input" id="shm-eq" placeholder="Nama equipment / lokasi"></div>
+      <div class="small muted">Langsung masuk antrean shutdown — pilih area section & equipment dari master, atau tambah baru.</div>
+      ${manualPickHtml('shm', draft)}
       <div class="field"><label>Deskripsi pekerjaan</label><textarea class="input" id="shm-desc" rows="3" placeholder="Jelaskan pekerjaan shutdown…"></textarea></div>
       <div class="field"><label>Target tanggal shutdown</label><input class="input" type="date" id="shm-date" value="${esc(defDate)}"></div>
       <div class="field"><label>Severitas</label><div class="seg" id="shm-sev">${['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'].map((s) => `<button type="button" class="${draft.severity === s ? 'active' : ''}" data-s="${s}">${s}</button>`).join('')}</div></div>
       <div class="field"><label>Foto (opsional, maks. 5)</label><div class="flex gap-8 wrap"><label class="btn btn-soft btn-sm" style="cursor:pointer">${icon('camera', 15)} Kamera<input type="file" id="shm-file" accept="image/*" capture="environment" hidden></label><label class="btn btn-ghost btn-sm" style="cursor:pointer">Galeri<input type="file" id="shm-file2" accept="image/*" hidden></label></div><div class="photo-grid mt-8" id="shm-photos"></div></div>
       <button class="btn btn-gold btn-block mt-16" id="shm-save">${icon('check')} Simpan ke Shutdown</button>`);
     Registry.bindOverlayClose(root);
-    $$('#shm-area button', root).forEach((b) => b.onclick = () => { $$('#shm-area button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); draft.area = b.dataset.a; });
+    const readPick = bindManualPickers(root, draft, catalog, 'shm');
     $$('#shm-sev button', root).forEach((b) => b.onclick = () => { $$('#shm-sev button', root).forEach((x) => x.classList.remove('active')); b.classList.add('active'); draft.severity = b.dataset.s; });
     const redraw = manualPhotoGrid(root, draft, '#shm-photos');
     const onPick = async (e) => { await pushManualPhotos(e.target.files, draft); e.target.value = ''; redraw(); };
     $('#shm-file', root).onchange = onPick; $('#shm-file2', root).onchange = onPick;
     $('#shm-save', root).onclick = async () => {
       const desc = ($('#shm-desc', root).value || '').trim();
-      const eq = ($('#shm-eq', root).value || '').trim();
+      const pick = readPick();
+      if (!pick.section_code) { U.toast('Area (section) wajib dipilih atau diisi', 'err'); return; }
+      if (!pick.equipment_name) { U.toast('Equipment wajib dipilih atau diisi', 'err'); return; }
       if (!desc) { U.toast('Deskripsi wajib diisi', 'err'); return; }
       try {
         const r = await Api.shutdown.createManual({
-          area: draft.area, equipment_name: eq, description: desc, severity: draft.severity, photos: draft.photos,
+          ...pick, description: desc, severity: draft.severity, photos: draft.photos,
           target_date: ($('#shm-date', root).value || defDate),
         });
         App.invalidateSummary();
+        App._manualCatalog = null;
         root.innerHTML = '';
         U.toast('Item shutdown ditambahkan', 'ok');
         if (r && r.item && r.item.shutdown_id) App.go('#/shutdown/' + r.item.shutdown_id);
