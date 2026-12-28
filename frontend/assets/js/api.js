@@ -21,7 +21,8 @@
     try { json = JSON.parse(text); } catch (e) { throw new Error('Respons server tidak valid: ' + text.slice(0, 160)); }
     if (!json.ok) {
       const err = json.error || 'Terjadi kesalahan pada server';
-      if (/Aksi tidak dikenal:/i.test(err) && /createManual|manualOptions|moveToShutdown/i.test(action)) {
+      if ((/Aksi tidak dikenal:/i.test(err) && /createManual|manualOptions|moveToShutdown/i.test(action))
+        || /Area wajib \(FSF, FCF, atau GH\)/i.test(err)) {
         throw new Error(err + '. Backend belum ter-deploy terbaru — jalankan clasp push lalu Deploy Web App baru di Apps Script.');
       }
       throw new Error(err);
@@ -67,6 +68,7 @@
       bustCache('dashboard.summary');
       bustCache('reports.list');
       bustCache('reports.slotInfo');
+      bustCache('logsheet.manualOptions');
     }
   }
   // Ambil data baru dari server; request identik yang sedang berjalan digabung (dedup).

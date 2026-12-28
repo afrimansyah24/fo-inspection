@@ -124,11 +124,112 @@
     return redraw;
   }
   const MANUAL_NEW = '__new__';
-  async function getManualCatalog() {
-    if (App._manualCatalog) return App._manualCatalog;
-    try { App._manualCatalog = await Api.logsheet.manualOptions(); }
-    catch (e) { App._manualCatalog = { plants: ['FSF', 'FCF', 'GH'], sections: [], equipment: [] }; }
+  function mergeManualCatalog(a, b) {
+    const out = { plants: ['FSF', 'FCF', 'GH'], sections: [], equipment: [] };
+    const seenS = new Set();
+    const seenE = new Set();
+    for (const src of [a, b]) {
+      if (!src) continue;
+      (src.sections || []).forEach((x) => {
+        const k = x.plant + '|' + x.code;
+        if (seenS.has(k)) return;
+        seenS.add(k);
+        out.sections.push(x);
+      });
+      (src.equipment || []).forEach((x) => {
+        const k = x.plant + '|' + x.section + '|' + x.tag;
+        if (seenE.has(k)) return;
+        seenE.add(k);
+        out.equipment.push(x);
+      });
+    }
+    out.sections.sort((x, y) => (x.plant + x.code).localeCompare(y.plant + y.code));
+    out.equipment.sort((x, y) => (x.plant + x.section + x.tag).localeCompare(y.plant + y.section + y.tag));
+    return out;
+  }
+  async function buildManualCatalogFromLogsheet() {
+    const sections = [];
+    const equipment = [];
+    const seenSec = Object.create(null);
+    const seenEq = Object.create(null);
+    const pushSec = (plant, code) => {
+      if (!plant || !code) return;
+      const sk = plant + '|' + code;
+      if (seenSec[sk]) return;
+      seenSec[sk] = 1;
+      sections.push({ plant, code, label: code });
+    };
+    const pushEq = (plant, section, tag, name, equipment_id) => {
+      if (!plant || !tag) return;
+      const ek = plant + '|' + section + '|' + tag;
+      if (seenEq[ek]) return;
+      seenEq[ek] = 1;
+      equipment.push({ plant, section, tag, name: name || tag, equipment_id: equipment_id || '' });
+    };
+    let areas = (App._logsheetAreas || []).filter((a) => a.active !== false);
+    if (!areas.length) {
+      const arRes = await Api.logsheet.areasList().catch(() => null);
+      areas = ((arRes && arRes.areas) || []).filter((a) => a.active !== false);
+      App._logsheetAreas = areas;
+    }
+    const lists = await Promise.all(areas.map((ar) => Api.logsheet.equipmentList({ area_id: ar.area_id }).catch(() => ({ equipment: [] }))));
+    areas.forEach((ar, i) => {
+      const plant = String(ar.code || ar.legacy_key || '').toUpperCase();
+      (lists[i].equipment || []).forEach((e) => {
+        if (e.active === false) return;
+        const sec = String(e.section_code || '').trim().toUpperCase();
+        pushSec(plant, sec);
+        const name = String(e.name || '');
+        const tags = [];
+        const re = /\b([A-Z]{2}\d{3,4}[A-Z]?)\b/g;
+        let m;
+        while ((m = re.exec(name)) !== null) tags.push(m[1]);
+        if (!tags.length && name) tags.push(name.length > 48 ? name.substring(0, 48) : name);
+        tags.forEach((tag) => pushEq(plant, sec, tag, name, e.equipment_id));
+      });
+    });
+    try {
+      const tRes = await Api.maintenance.list({});
+      (tRes.tickets || []).forEach((t) => {
+        const plant = String(t.area || '').trim().toUpperCase();
+        const sec = String(t.equipment_key || '').trim().toUpperCase();
+        const eq = String(t.equipment_name || '').trim();
+        pushSec(plant, sec);
+        if (eq) pushEq(plant, sec, eq, eq, t.equipment_id);
+      });
+    } catch (e) {}
+    sections.sort((a, b) => (a.plant + a.code).localeCompare(b.plant + b.code));
+    equipment.sort((a, b) => (a.plant + a.section + a.tag).localeCompare(b.plant + b.section + b.tag));
+    return { plants: ['FSF', 'FCF', 'GH'], sections, equipment };
+  }
+  async function getManualCatalog(force) {
+    if (!force && App._manualCatalog) return App._manualCatalog;
+    let remote = null;
+    try { remote = await Api.logsheet.manualOptions(); } catch (e) { remote = null; }
+    const local = await buildManualCatalogFromLogsheet();
+    App._manualCatalog = remote ? mergeManualCatalog(remote, local) : local;
     return App._manualCatalog;
+  }
+  function manualCreatePayload(pick, extra) {
+    const plant = String(pick.plant_area || 'FSF').trim().toUpperCase();
+    const section = String(pick.section_code || '').trim().toUpperCase();
+    const areas = App._logsheetAreas || [];
+    const la = areas.find((a) => String(a.code || a.legacy_key || '').toUpperCase() === plant);
+    return Object.assign({}, extra, {
+      plant_area: plant,
+      smelter_area: plant,
+      area: plant,
+      section_code: section,
+      area_code: section,
+      equipment_key: section,
+      equipment_name: pick.equipment_name,
+      equipment_id: pick.equipment_id || undefined,
+      logsheet_area_id: pick.logsheet_area_id || (la && la.area_id) || undefined,
+    });
+  }
+  function plantLogsheetAreaId(plant) {
+    const la = (App._logsheetAreas || []).find((a) => String(a.code || a.legacy_key || '').toUpperCase() === String(plant || '').toUpperCase());
+    return la && la.area_id ? la.area_id : '';
   }
   function manualPickHtml(prefix, draft) {
     return `
@@ -170,6 +271,7 @@
         $$(`${plantSeg} button`, root).forEach((x) => x.classList.remove('active'));
         b.classList.add('active');
         draft.plant = b.dataset.a; draft.section = ''; draft.equipment = ''; draft.equipment_id = '';
+        draft.logsheet_area_id = plantLogsheetAreaId(b.dataset.a);
         draft.sectionMode = ''; draft.equipmentMode = '';
         refresh();
       };
@@ -196,12 +298,12 @@
       if (draft.sectionMode === 'new') section = (secNew && secNew.value ? secNew.value : '').trim().toUpperCase();
       let equipment = draft.equipment;
       if (draft.equipmentMode === 'new') equipment = (eqNew && eqNew.value ? eqNew.value : '').trim();
-      return { plant_area: draft.plant, section_code: section, equipment_name: equipment, equipment_id: draft.equipment_id || undefined };
+      return { plant_area: draft.plant, section_code: section, equipment_name: equipment, equipment_id: draft.equipment_id || undefined, logsheet_area_id: draft.logsheet_area_id || plantLogsheetAreaId(draft.plant) };
     };
   }
   async function openManualMaintModal() {
-    const catalog = await getManualCatalog();
-    const draft = { photos: [], severity: 'MEDIUM', plant: 'FSF', section: '', equipment: '', equipment_id: '' };
+    const catalog = await getManualCatalog(true);
+    const draft = { photos: [], severity: 'MEDIUM', plant: 'FSF', section: '', equipment: '', equipment_id: '', logsheet_area_id: plantLogsheetAreaId('FSF') };
     const root = Registry.overlayModal(`
       <div class="modal-head"><div class="card-title">${icon('plus', 15)} Tambah Temuan Manual</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
       <div class="small muted">Tiket baru tanpa logsheet — pilih area section & equipment dari master, atau tambah baru.</div>
@@ -223,7 +325,7 @@
       if (!pick.equipment_name) { U.toast('Equipment wajib dipilih atau diisi', 'err'); return; }
       if (!desc) { U.toast('Deskripsi wajib diisi', 'err'); return; }
       try {
-        const r = await Api.maintenance.createManual({ ...pick, description: desc, severity: draft.severity, photos: draft.photos });
+        const r = await Api.maintenance.createManual(manualCreatePayload(pick, { description: desc, severity: draft.severity, photos: draft.photos }));
         App.invalidateSummary();
         App._manualCatalog = null;
         root.innerHTML = '';
@@ -234,8 +336,8 @@
     };
   }
   async function openShutdownManualModal() {
-    const catalog = await getManualCatalog();
-    const draft = { photos: [], severity: 'MEDIUM', plant: 'FSF', section: '', equipment: '', equipment_id: '' };
+    const catalog = await getManualCatalog(true);
+    const draft = { photos: [], severity: 'MEDIUM', plant: 'FSF', section: '', equipment: '', equipment_id: '', logsheet_area_id: plantLogsheetAreaId('FSF') };
     const defDate = U.addDays(U.todayStr(), 7);
     const root = Registry.overlayModal(`
       <div class="modal-head"><div class="card-title">${icon('power', 15)} Tambah Item Shutdown Manual</div><button type="button" class="btn btn-ghost btn-icon" data-close="1">${icon('x')}</button></div>
@@ -259,10 +361,10 @@
       if (!pick.equipment_name) { U.toast('Equipment wajib dipilih atau diisi', 'err'); return; }
       if (!desc) { U.toast('Deskripsi wajib diisi', 'err'); return; }
       try {
-        const r = await Api.shutdown.createManual({
-          ...pick, description: desc, severity: draft.severity, photos: draft.photos,
+        const r = await Api.shutdown.createManual(manualCreatePayload(pick, {
+          description: desc, severity: draft.severity, photos: draft.photos,
           target_date: ($('#shm-date', root).value || defDate),
-        });
+        }));
         App.invalidateSummary();
         App._manualCatalog = null;
         root.innerHTML = '';
