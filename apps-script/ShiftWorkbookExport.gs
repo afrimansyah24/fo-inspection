@@ -208,10 +208,38 @@ var ShiftWorkbookExport_ = (function () {
     sh.getRange(row, colIndex_(colLetter)).setValue(val);
   }
 
+  /** Normalisasi nilai tanggal dari Google Sheets (Date / serial / teks) ke yyyy-MM-dd. */
+  function normDate_(v) {
+    if (v instanceof Date && !isNaN(v.getTime())) {
+      try {
+        var tz = (typeof Config_ !== 'undefined' && Config_.TZ) ? Config_.TZ : 'Asia/Makassar';
+        return Utilities.formatDate(v, tz, 'yyyy-MM-dd');
+      } catch (e) { return v.toISOString().slice(0, 10); }
+    }
+    if (typeof v === 'number' && v > 20000 && v < 80000) {
+      try {
+        var d = new Date(Math.round((v - 25569) * 86400 * 1000));
+        return Utilities.formatDate(d, 'UTC', 'yyyy-MM-dd');
+      } catch (e) {}
+    }
+    var s = String(v === undefined || v === null ? '' : v).trim();
+    var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (m) return m[1] + '-' + m[2] + '-' + m[3];
+    return s;
+  }
+  /** Baca isi WB_Store dengan kolom tanggal dinormalisasi ke string yyyy-MM-dd. */
+  function readStoreRows_(storeSh) {
+    var last = storeSh.getLastRow();
+    if (last < 2) return [];
+    var rows = storeSh.getRange(2, 1, last - 1, STORE_HEAD.length).getValues();
+    rows.forEach(function (r) { r[0] = normDate_(r[0]); });
+    return rows;
+  }
+
   function storeIndex_(rows) {
     var idx = {};
     rows.forEach(function (row, i) {
-      idx[[row[0], row[1], row[2], row[3]].join('|')] = i;
+      idx[[normDate_(row[0]), row[1], row[2], row[3]].join('|')] = i;
     });
     return idx;
   }
@@ -222,16 +250,15 @@ var ShiftWorkbookExport_ = (function () {
     if (!catalog.length) return;
     var area = String(r.area || '').toUpperCase();
     var now = new Date().toISOString();
-    var last = storeSh.getLastRow();
-    var rows = last >= 2 ? storeSh.getRange(2, 1, last - 1, STORE_HEAD.length).getValues() : [];
+    var rows = readStoreRows_(storeSh);
     var index = storeIndex_(rows);
     catalog.forEach(function (row) {
       var pid = row.id;
       var val = (r.values || {})[pid];
       if (val === undefined || val === null) val = '';
-      var key = [r.report_date, r.shift, area, pid].join('|');
+      var key = [normDate_(r.report_date), r.shift, area, pid].join('|');
       var rec = index[key] !== undefined ? rows[index[key]].slice() : [
-        r.report_date, r.shift, area, pid, '', '', row.unit || '', '', r.fo_name || '', r.fo_badge || '', now,
+        normDate_(r.report_date), r.shift, area, pid, '', '', row.unit || '', '', r.fo_name || '', r.fo_badge || '', now,
       ];
       if (r.inspection_type === 'AWAL') rec[4] = String(val);
       else rec[5] = String(val);
@@ -252,13 +279,12 @@ var ShiftWorkbookExport_ = (function () {
   function purgeReportFromStore_(storeSh, reportId, db) {
     var r = (db.reports || []).find(function (x) { return x.report_id === reportId; });
     if (!r) return;
-    var last = storeSh.getLastRow();
-    if (last < 2) return;
-    var rows = storeSh.getRange(2, 1, last - 1, STORE_HEAD.length).getValues();
+    var rows = readStoreRows_(storeSh);
+    if (!rows.length) return;
     var pids = [];
     paramCatalogForReport_(db, r).forEach(function (row) { if (row.id) pids.push(String(row.id)); });
     var keep = rows.filter(function (row) {
-      if (String(row[0]) !== String(r.report_date) || String(row[1]) !== String(r.shift)) return true;
+      if (normDate_(row[0]) !== normDate_(r.report_date) || String(row[1]) !== String(r.shift)) return true;
       if (String(row[2]) !== String(r.area || '').toUpperCase()) return true;
       return pids.indexOf(String(row[3])) < 0;
     });
@@ -268,12 +294,11 @@ var ShiftWorkbookExport_ = (function () {
   }
 
   function mergeStoreForShift_(storeSh, date, shift, area) {
-    var last = storeSh.getLastRow();
     var merged = {};
-    if (last < 2) return merged;
-    var rows = storeSh.getRange(2, 1, last - 1, STORE_HEAD.length).getValues();
+    var rows = readStoreRows_(storeSh);
+    if (!rows.length) return merged;
     rows.forEach(function (r) {
-      if (String(r[0]) !== String(date) || String(r[1]) !== String(shift) || String(r[2]) !== area) return;
+      if (normDate_(r[0]) !== normDate_(date) || String(r[1]) !== String(shift) || String(r[2]) !== area) return;
       var pid = String(r[3]);
       if (!merged[pid]) merged[pid] = { awal: '', akhir: '', unit: r[6] || '', note: r[7] || '' };
       if (r[4]) merged[pid].awal = r[4];
@@ -528,7 +553,7 @@ var ShiftWorkbookExport_ = (function () {
     if (rows.length) {
       var merged = {};
       rows.forEach(function (row) {
-        var key = [row[0], row[1], row[2], row[3]].join('|');
+        var key = [normDate_(row[0]), row[1], row[2], row[3]].join('|');
         if (!merged[key]) merged[key] = row.slice();
         else {
           if (row[4]) merged[key][4] = row[4];

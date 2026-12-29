@@ -504,7 +504,21 @@
   App.views.foInspectionDetail = async (id) => {
     if (!App.isAdmin() && !App.isCro()) return '<div class="glass card">Akses FO Inspection hanya untuk Admin dan CRO.</div>';
     let data;
-    try { data = await Api.inspection.report({ report_id: id }); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
+    try {
+      data = await Api.inspection.report({ report_id: id });
+    } catch (e) {
+      // Fallback: backend lama belum punya inspection.report → pakai reports.get (endpoint lama).
+      if (/Aksi tidak dikenal/i.test(e.message || '')) {
+        try {
+          const old = await Api.reports.get(id);
+          const r0 = old.report || {};
+          const snap = r0.template_snapshot && r0.template_snapshot.template;
+          data = { report: Object.assign({}, r0, { template: snap || null }) };
+        } catch (e2) { return `<div class="glass card">${esc(e2.message)}</div>`; }
+      } else {
+        return `<div class="glass card">${esc(e.message)}</div>`;
+      }
+    }
     const r = data.report || {};
     const tpl = (r.template && Array.isArray(r.template.groups)) ? r.template : (Array.isArray(r.params) ? { params: r.params } : null);
     const body = inspDetailRows(tpl, r.values, r.notes) || '<tr><td colspan="5"><div class="empty">Belum ada nilai parameter yang dapat ditampilkan.</div></td></tr>';
