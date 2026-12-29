@@ -21,9 +21,9 @@
     try { json = JSON.parse(text); } catch (e) { throw new Error('Respons server tidak valid: ' + text.slice(0, 160)); }
     if (!json.ok) {
       const err = json.error || 'Terjadi kesalahan pada server';
-      if ((/Aksi tidak dikenal:/i.test(err) && /createManual|manualOptions|moveToShutdown/i.test(action))
+      if (/Aksi tidak dikenal:/i.test(err)
         || /Area wajib \(FSF, FCF, atau GH\)/i.test(err)) {
-        throw new Error(err + '. Backend belum ter-deploy terbaru — jalankan clasp push lalu Deploy Web App baru di Apps Script.');
+        throw new Error(err + '. Backend Apps Script masih versi lama — push file apps-script/ terbaru lalu Deploy → Manage deployments → Edit → New version (atau New deployment) di Apps Script.');
       }
       throw new Error(err);
     }

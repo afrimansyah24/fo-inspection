@@ -172,7 +172,7 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px"><span class="btn-txt">Masuk</span><span class="btn-tail">${icon('chevron', 16)}</span></button>
         </form>
-        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.6.3</span></div>
+        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.6.4</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $$('#lg-lang button').forEach((b) => b.onclick = () => {
