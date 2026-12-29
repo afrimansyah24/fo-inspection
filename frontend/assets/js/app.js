@@ -24,6 +24,7 @@
 
   const CRO_NAV = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
+    { route: 'foInspection', label: 'FO Inspection', icon: 'clipboard' },
     { route: 'maintenance', label: 'Maintenance', icon: 'wrench', countKey: 'openFindings' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power', countKey: 'shutdown' },
     { route: 'pdf', label: 'Download PDF', icon: 'download' },
@@ -38,6 +39,7 @@
   const ADMIN_NAV = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'logsheet', label: 'Kelola Logsheet', icon: 'list' },
+    { route: 'foInspection', label: 'FO Inspection', icon: 'clipboard' },
     { route: 'foAccounts', label: 'Kelola Akun FO', icon: 'user' },
     { route: 'maintenance', label: 'Maintenance', icon: 'wrench' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
@@ -60,6 +62,7 @@
   App.isCro = () => App.state.user && App.state.user.role === 'CRO';
   App.isFo = () => App.state.user && App.state.user.role === 'FO';
   const ADMIN_ONLY_ROUTES = ['logsheet', 'foAccounts'];
+  const INSPECTION_VIEW_ROUTES = ['foInspection'];
   const ADMIN_BLOCKED_ROUTES = ['start', 'form', 'reports', 'findings', 'ticket'];
   const FO_BLOCKED_ROUTES = ['findings'];
   const CRO_BLOCKED_ROUTES = ['start', 'form', 'reports', 'findings'];
@@ -169,7 +172,7 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px"><span class="btn-txt">Masuk</span><span class="btn-tail">${icon('chevron', 16)}</span></button>
         </form>
-        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.6.1</span></div>
+        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.6.2</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $$('#lg-lang button').forEach((b) => b.onclick = () => {
@@ -256,6 +259,7 @@
     if (route === 'shutdown') return !!(Api.peek && Api.peek('shutdown.list', {}) && Api.peek('logsheet.areas.list', {}));
     if (route === 'dashboard' || route === 'dashboardAdmin' || route === 'dashboardCro') return !!(App.state.summary || (Api.peek && Api.peek('dashboard.summary', {})));
     if (route === 'reports') return !!(Api.peek && Api.peek('reports.list', { mineOnly: false }));
+    if (route === 'foInspection') return !!(Api.peek && Api.peek('inspection.progress', { date: U.shiftWorkDate(), shift: U.currentShift() }));
     return false;
   };
   App.prefetchRoute = (route) => {
@@ -274,6 +278,8 @@
       safe(Api.dashboard.summary());
     } else if (route === 'reports') {
       safe(Api.reports.list({ mineOnly: false }));
+    } else if (route === 'foInspection') {
+      safe(Api.inspection.progress({ date: U.shiftWorkDate(), shift: U.currentShift() }));
     }
   };
   function paintShellEarly(route, sub) {
@@ -318,7 +324,12 @@
       App.renderLogin();
       return;
     }
-    if (ADMIN_ONLY_ROUTES.indexOf(route) >= 0 && !App.isAdmin()) {
+    if (INSPECTION_VIEW_ROUTES.indexOf(route) >= 0 && !App.isAdmin() && !App.isCro()) {
+      U.toast('Menu ini hanya untuk admin / CRO.', 'err');
+      App.go('#/dashboard');
+      return;
+    }
+        if (ADMIN_ONLY_ROUTES.indexOf(route) >= 0 && !App.isAdmin()) {
       U.toast('Menu ini hanya untuk admin.', 'err');
       App.go('#/dashboard');
       return;
@@ -441,13 +452,18 @@
     return `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${col}">${val}</div></div>`;
   }
   function siteAreaMonitorCards(s) {
-    return ['FSF', 'FCF', 'GH'].map((a) => {
-      const b = s.byArea[a] || { submitted: 0, draft: 0 };
-      const pctArea = b.submitted >= 4 ? 100 : Math.round((b.submitted / 4) * 100);
-      return `<div class="area-card ${b.submitted >= 4 ? 'active' : ''}">
-        <span class="area-ico">${a === 'GH' ? 'GH' : a}</span>
-        <div class="grow"><b style="font-family:var(--font-head);font-size:14px">${esc(U.areaName[a] || a)}</b>
-          <div class="small muted">${b.submitted}/4 slot submitted hari ini · ${b.draft} draft aktif</div>
+    const keys = Object.keys(s.byArea || {}).sort((a, b) => a.localeCompare(b));
+    const list = keys.length ? keys : ['FSF', 'FCF', 'GH'];
+    return list.map((a) => {
+      const b = s.byArea[a] || { submitted: 0, draft: 0, total: 4 };
+      const total = b.total || 4;
+      const pctArea = total ? Math.min(100, Math.round((b.submitted / total) * 100)) : 0;
+      const label = U.areaName[a] || a;
+      const done = b.submitted >= total;
+      return `<div class="area-card ${done ? 'active' : ''}">
+        <span class="area-ico">${esc(a.length <= 4 ? a : a.slice(0, 3))}</span>
+        <div class="grow"><b style="font-family:var(--font-head);font-size:14px">${esc(label)}</b>
+          <div class="small muted">${b.submitted || 0}/${total} slot submitted hari ini · ${b.draft || 0} draft aktif</div>
           <div class="flex gap-8 mt-8 wrap items-center">${U.progress(pctArea)}<span class="small mono">${pctArea}%</span></div>
         </div></div>`;
     }).join('');
@@ -492,17 +508,17 @@
     const today = U.shiftWorkDate();
     const pct = c.todaySlots ? Math.round(c.todaySubmitted / c.todaySlots * 100) : 0;
     const recent = (s.recent || []).map((tk) => ticketMini(tk)).join('') || '<div class="empty">Belum ada tiket.</div>';
-    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Beranda Admin</h1><div class="page-sub">Pantau kepatuhan inspeksi hari ini, progres maintenance & shutdown seluruh site.</div></div>
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Beranda</h1><div class="page-sub">Pantau kepatuhan inspeksi hari ini, progres maintenance & shutdown seluruh site.</div></div>
       <div class="page-head-actions"><span class="badge b-soft">${icon('clock', 13)} ${esc(U.curShiftLabel(shift))} · ${esc(U.SHIFT[shift].hours)}</span><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf')} PDF</button></div></div>
       <div class="glass card dash-hero">
         <div><div class="flex gap-8 wrap"><span class="badge b-soft badge-dot">Site-wide · FSF · FCF · GH</span></div>
           <div class="mt-12 flex gap-16 items-center wrap"><div><div style="font-family:var(--font-head);font-weight:800;font-size:22px">${esc(today && U.fmtDate(today))}</div><div class="small muted">${icon('clock', 12)} Shift ${esc(U.curShiftLabel(shift))} · ${esc(U.SHIFT[shift].hours)} WITA</div></div>
-          <div class="flex gap-16"><div><div class="small muted">Laporan Hari Ini</div><b class="mono" style="font-size:20px">${c.todaySubmitted || 0}<span class="muted">/${c.todaySlots || 12}</span></b></div>
+          <div class="flex gap-16"><div><div class="small muted">Laporan Hari Ini</div><b class="mono" style="font-size:20px">${c.todaySubmitted || 0}<span class="muted">/${c.todaySlots || 0}</span></b></div>
           <div><div class="small muted">Kepatuhan Shift</div><div class="flex items-center gap-8"><b class="mono" style="font-size:20px">${pct}%</b>${U.progress(pct)}</div></div></div></div></div>
         <div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="small muted">Tiket Maintenance</div><div class="flex items-center gap-12 mt-8"><b class="mono" style="font-size:20px">${c.ticketsOpen || 0}</b><div class="small">belum selesai · <span class="muted">selesai ${c.ticketsDone || 0} / total ${c.ticketsTotal || 0}</span></div></div></div>
       </div>
       <div class="grid g-4 kpi-grid">
-        ${kpiCard('Laporan Hari Ini', `${c.todaySubmitted || 0} / ${c.todaySlots || 12} Slot`, 'FSF · FCF · GH', 'check', 'green')}
+        ${kpiCard('Laporan Hari Ini', `${c.todaySubmitted || 0} / ${c.todaySlots || 0} Slot`, 'FSF · FCF · GH', 'check', 'green')}
         ${kpiCard('Tiket Aktif', `${c.ticketsOpen || 0} Open`, `Selesai ${c.ticketsDone || 0} · Total ${c.ticketsTotal || 0}`, 'wrench', 'red')}
         ${kpiCard('Maintenance Status', `${(st.OPEN || 0) + (st.IN_PROGRESS || 0)} Proses`, `Done ${st.DONE || 0} · Postponed ${st.POSTPONED || 0}`, 'activity', '')}
         ${kpiCard('Item Shutdown', `${c.shutdown || 0} Item`, `Rata-rata ${c.avgShutdownProgress || 0}% progres`, 'power', 'purple')}
@@ -547,8 +563,8 @@
         <div class="stack-col mt-12">${recent}</div></div>`;
   };
   App.views.dashboard = async () => {
-    if (App.isAdmin()) return App.views.dashboardAdmin();
-    if (App.isCro()) return App.views.dashboardCro();
+    if (App.isAdmin() || App.isCro() || App.isFo()) return App.views.dashboardAdmin();
+    if (false && App.isCro()) return App.views.dashboardCro();
     const u = App.state.user; const s = App.state.summary || await Api.dashboard.summary();
     const hour = new Date().getHours(); const greet = hour < 11 ? 'Selamat Pagi' : hour < 15 ? 'Selamat Siang' : hour < 19 ? 'Selamat Sore' : 'Selamat Malam';
     const c = s.kpi; const shift = U.currentShift(); const today = U.shiftWorkDate();

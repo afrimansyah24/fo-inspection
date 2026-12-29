@@ -315,9 +315,10 @@
     }
   };
 
-  /** Buka WhatsApp (link grup atau wa.me) + salin teks; di HP coba bagikan foto ke WA dulu. */
-  U.openWhatsAppTicket = async ({ text, photos, groupLink }) => {
-    const body = text || '';
+  /** Buka WhatsApp dengan teks terisi; salin teks penuh ke clipboard. Grup dipilih di aplikasi WA. */
+  U.openWhatsAppTicket = async ({ text, photos }) => {
+    const body = String(text || '').trim();
+    if (!body) throw new Error('Pesan kosong');
     const photosList = photos || [];
     const files = photosList.length ? await U.photosToShareFiles(photosList, 5) : [];
     const canShare = typeof navigator.share === 'function';
@@ -339,12 +340,7 @@
       }
     }
     await U.copyText(body);
-    const link = (groupLink || '').trim();
-    if (link) {
-      window.open(link, '_blank', 'noopener');
-      return { mode: 'link', files: files.length };
-    }
-    const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(body)}`;
+    const waUrl = `https://wa.me/?text=${encodeURIComponent(body)}`;
     window.open(waUrl, '_blank', 'noopener');
     return { mode: 'wa-text', files: files.length };
   };

@@ -174,6 +174,7 @@ var Logsheet_ = (function () {
       if (!area) return;
       var existing = db.logsheet_equipment.filter(function (e) { return e.area_id === area.area_id; });
       if (existing.length) return;
+      if (existing.some(function (e) { return e.parameters_customized; })) return;
       (LogsheetSeedData_[legacy] || []).forEach(function (eqDef, idx) {
         var eqId = uidEq_('LE');
         db.logsheet_equipment.push({

@@ -5,6 +5,80 @@ var ApiRouter_ = (function () {
     var eq = equipmentId ? equipmentId : '_area_';
     return area + '|' + eq + '|' + date + '|' + shift + '|' + type;
   }
+
+  function areaDashboardCode_(db, areaRec) {
+    if (typeof Logsheet_ !== 'undefined' && Logsheet_.legacyAreaCode) {
+      var leg = Logsheet_.legacyAreaCode(db, areaRec);
+      if (leg) return leg;
+    }
+    return String(areaRec.code || areaRec.area_id || '').toUpperCase();
+  }
+  function slotQuotaForArea_(db, areaRec) {
+    var eqs = (db.logsheet_equipment || []).filter(function (e) {
+      return e.area_id === areaRec.area_id && e.active !== false;
+    });
+    if (eqs.length) return Math.max(eqs.length * 2, 2);
+    var leg = areaDashboardCode_(db, areaRec);
+    if (['FSF', 'FCF', 'GH'].indexOf(leg) >= 0) return 4;
+    return 2;
+  }
+  function buildDashboardByArea_(db, today) {
+    var areas = (db.logsheet_areas || []).filter(function (a) { return a.active !== false; });
+    areas.sort(function (a, b) { return String(a.code || '').localeCompare(String(b.code || '')); });
+    var byArea = {};
+    var totalSlots = 0;
+    areas.forEach(function (ar) {
+      var code = areaDashboardCode_(db, ar);
+      if (!byArea[code]) byArea[code] = { submitted: 0, draft: 0, total: 0 };
+      var quota = slotQuotaForArea_(db, ar);
+      byArea[code].total += quota;
+      totalSlots += quota;
+    });
+    if (!areas.length) {
+      ['FSF', 'FCF', 'GH'].forEach(function (code) {
+        byArea[code] = { submitted: 0, draft: 0, total: 4 };
+        totalSlots += 4;
+      });
+    }
+    var seen = {};
+    (db.reports || []).filter(function (r) { return r.report_date === today; }).forEach(function (r) {
+      var code = String(r.area || '').toUpperCase();
+      if (!byArea[code]) byArea[code] = { submitted: 0, draft: 0, total: 4 };
+      if (r.status === 'SUBMITTED') {
+        if (!seen[r.slot_key]) { seen[r.slot_key] = 1; byArea[code].submitted++; }
+      } else if (!seen[r.slot_key + 'd']) {
+        seen[r.slot_key + 'd'] = 1; byArea[code].draft++;
+      }
+    });
+    return { byArea: byArea, todaySlots: totalSlots };
+  }
+  function reportFillStats_(r) {
+    if (!r) return { status: 'EMPTY', filled: 0, total: 0 };
+    var tpl = r.template_snapshot && r.template_snapshot.template;
+    var total = 0;
+    var filled = 0;
+    (tpl && tpl.groups || []).forEach(function (g) {
+      (g.rows || []).forEach(function (row) {
+        total++;
+        var v = (r.values || {})[row.id];
+        if (v !== undefined && v !== null && String(v) !== '') filled++;
+      });
+    });
+    if (!total && r.values) {
+      Object.keys(r.values).forEach(function (k) {
+        total++;
+        var v = r.values[k];
+        if (v !== undefined && v !== null && String(v) !== '') filled++;
+      });
+    }
+    return {
+      status: r.status,
+      filled: filled,
+      total: total,
+      fo_name: r.fo_name || '',
+      report_id: r.report_id || '',
+    };
+  }
   /** Gabungkan banyak laporan submitted (per equipment) jadi satu objek nilai untuk PDF / Excel. */
   function mergeReportValues_(reports) {
     if (!reports || !reports.length) return null;
@@ -155,6 +229,8 @@ var ApiRouter_ = (function () {
     'workbook.data': true,
     'settings.get': true,
     'cro.notifications': true,
+    'dashboard.summary': true,
+    'inspection.progress': true,
   };
   var PUBLIC = { 'auth.login': true };
 
@@ -281,7 +357,11 @@ var ApiRouter_ = (function () {
     if (p.section_code !== undefined) eq.section_code = String(p.section_code).trim();
     if (p.sort !== undefined) eq.sort = Number(p.sort) || 0;
     if (p.active !== undefined) eq.active = !!p.active;
-    if (p.parameters) eq.parameters = p.parameters;
+    if (p.parameters) {
+      if (!Array.isArray(p.parameters)) throw new Error('Format parameter tidak valid');
+      eq.parameters = JSON.parse(JSON.stringify(p.parameters));
+      eq.parameters_customized = true;
+    }
     eq.updated_at = nowIso();
     Db_.audit('logsheet.equipment.update', cur.name, 'logsheet_eq', eq.equipment_id, '');
     return { equipment: eq };
@@ -294,7 +374,7 @@ var ApiRouter_ = (function () {
   };
   handlers['logsheet.seed'] = function (db, cur) {
     Auth_.needRole(cur, 'ADMIN');
-    var stats = Logsheet_.seedDefaults(db, { force_import_legacy: true });
+    var stats = Logsheet_.seedDefaults(db, { force_import_legacy: false });
     return Object.assign({ ok: true }, stats || { areas: (db.logsheet_areas || []).length });
   };
   handlers['users.create'] = function (db, u, p) {
@@ -544,6 +624,8 @@ var ApiRouter_ = (function () {
     if (cur.role === 'FO' && typeof Shift_ !== 'undefined') {
       Shift_.assertFoSession(cur, r.report_date, r.shift);
     }
+    var snapSubmit = freshTemplateSnapshot_(db, r);
+    if (snapSubmit) r.template_snapshot = snapSubmit;
     r.status = 'SUBMITTED'; r.submitted_at = nowIso(); r.updated_at = nowIso(); r.submitted_by = cur.name;
     db.draft_versions[r.report_id] = db.draft_versions[r.report_id] || [];
     db.draft_versions[r.report_id].push({ version: (r.version || 0) + 1, saved_at: r.updated_at, saved_by: cur.name, values: JSON.parse(JSON.stringify(r.values || {})), notes: JSON.parse(JSON.stringify(r.notes || {})), kind: 'SUBMIT' });
@@ -1038,16 +1120,48 @@ var ApiRouter_ = (function () {
     }).sort(function (a, b) { return (a.found_at || '').localeCompare(b.found_at || ''); });
     return { findings: list, server_time: nowIso() };
   };
+
+  handlers['inspection.progress'] = function (db, u, p) {
+    if (u.role !== 'ADMIN' && u.role !== 'CRO' && u.role !== 'SUPERVISOR') throw new Error('Akses ditolak');
+    p = p || {};
+    var date = String(p.date || todayStr());
+    var shift = String(p.shift || 'DAY').toUpperCase();
+    var areas = (db.logsheet_areas || []).filter(function (a) { return a.active !== false; });
+    areas.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || String(a.code || '').localeCompare(String(b.code || '')); });
+    var dayReports = (db.reports || []).filter(function (r) { return r.report_date === date && r.shift === shift; });
+    function pick(eqId, type) {
+      return dayReports.find(function (r) { return r.equipment_id === eqId && r.inspection_type === type; }) || null;
+    }
+    return {
+      date: date,
+      shift: shift,
+      areas: areas.map(function (ar) {
+        var eqs = (db.logsheet_equipment || []).filter(function (e) {
+          return e.area_id === ar.area_id && e.active !== false;
+        });
+        eqs.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || String(a.name || '').localeCompare(String(b.name || '')); });
+        return {
+          area_id: ar.area_id,
+          code: ar.code,
+          name: ar.name,
+          legacy: areaDashboardCode_(db, ar),
+          equipment: eqs.map(function (eq) {
+            return {
+              equipment_id: eq.equipment_id,
+              name: eq.name,
+              awal: reportFillStats_(pick(eq.equipment_id, 'AWAL')),
+              akhir: reportFillStats_(pick(eq.equipment_id, 'AKHIR')),
+            };
+          }),
+        };
+      }),
+    };
+  };
   handlers['dashboard.summary'] = function (db, u) {
     var today = todayStr();
     var slots = db.reports.filter(function (r) { return r.report_date === today; });
-    var byArea = { FSF: { submitted: 0, draft: 0, total: 4 }, FCF: { submitted: 0, draft: 0, total: 4 }, GH: { submitted: 0, draft: 0, total: 4 } };
-    var seen = {};
-    slots.forEach(function (r) {
-      if (!byArea[r.area]) return;
-      if (r.status === 'SUBMITTED') { if (!seen[r.slot_key]) { seen[r.slot_key] = 1; byArea[r.area].submitted++; } }
-      else if (!seen[r.slot_key + 'd']) { seen[r.slot_key + 'd'] = 1; byArea[r.area].draft++; }
-    });
+    var dashAreas = buildDashboardByArea_(db, today);
+    var byArea = dashAreas.byArea;
     repairTicketsFromFindings_(db);
     var st = { OPEN: 0, IN_PROGRESS: 0, DONE: 0, POSTPONED: 0, CANCELLED: 0, SHUTDOWN: 0 };
     db.tickets.forEach(function (t) { st[t.status] = (st[t.status] || 0) + 1; });
@@ -1056,8 +1170,15 @@ var ApiRouter_ = (function () {
     return {
       today: today,
       kpi: {
-        todaySubmitted: slots.filter(function (r) { return r.status === 'SUBMITTED'; }).length,
-        todaySlots: 12,
+        todaySubmitted: (function () {
+          var seenSub = {};
+          var n = 0;
+          slots.forEach(function (r) {
+            if (r.status === 'SUBMITTED' && !seenSub[r.slot_key]) { seenSub[r.slot_key] = 1; n++; }
+          });
+          return n;
+        })(),
+        todaySlots: dashAreas.todaySlots,
         drafts: myDrafts.length,
         openTickets: (st.OPEN || 0) + (st.IN_PROGRESS || 0),
         ticketsDone: st.DONE || 0,

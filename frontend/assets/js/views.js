@@ -418,6 +418,49 @@
     if (window.matchMedia('(max-width:1023px)').matches) { if (table) table.style.display = 'none'; if (cards) cards.style.display = ''; }
   };
 
+  // ---------- FO Inspection progress (admin / CRO, read-only) ----------
+  const ipf = { date: U.shiftWorkDate(), shift: U.currentShift() };
+  function inspProgressCell(st) {
+    if (!st || st.status === 'EMPTY') return '<span class="muted">—</span>';
+    const badge = st.status === 'SUBMITTED' ? 'b-done' : st.status === 'DRAFT' || st.status === 'REOPENED' ? 'b-progress' : 'b-soft';
+    const frac = st.total ? `${st.filled}/${st.total}` : (st.filled ? String(st.filled) : '0');
+    const who = st.fo_name ? `<div class="small muted">${esc(st.fo_name)}</div>` : '';
+    return `<div><span class="badge ${badge} small">${esc(st.status)}</span><div class="small mono mt-4">${esc(frac)}</div>${who}</div>`;
+  }
+  App.views.foInspection = async () => {
+    if (!App.isAdmin() && !App.isCro()) return '<div class="glass card">Akses FO Inspection hanya untuk Admin dan CRO.</div>';
+    let data;
+    try { data = await Api.inspection.progress({ date: ipf.date, shift: ipf.shift }); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
+    const areas = data.areas || [];
+  const areaBlocks = areas.map((ar) => {
+      const code = ar.code || ar.legacy || ar.area_id;
+      const rows = (ar.equipment || []).map((eq) => `<tr>
+          <td class="small"><b>${esc(eq.name || eq.equipment_id)}</b></td>
+          <td class="small">${inspProgressCell(eq.awal)}</td>
+          <td class="small">${inspProgressCell(eq.akhir)}</td>
+        </tr>`).join('');
+      return `<div class="glass card mt-12"><div class="card-title">${areaChip(String(code).slice(0, 3))} ${esc(ar.name || code)}</div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>Equipment</th><th>Awal Shift</th><th>Akhir Shift</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="3"><div class="empty">Belum ada equipment aktif di area ini.</div></td></tr>'}</tbody></table></div></div>`;
+    }).join('');
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">FO Inspection</h1><div class="page-sub">Progres pengisian logsheet per area dan equipment — hanya lihat. FO yang belum mengisi tampil kosong.</div></div></div>
+      <div class="glass card"><div class="grid g-2" style="gap:10px"><div><div class="card-title">Tanggal kerja</div><input class="input mt-8" type="date" id="ipf-date" value="${esc(ipf.date)}"></div>
+        <div><div class="card-title">Shift</div><div class="seg seg-full mt-8" id="ipf-shift"><button type="button" class="${ipf.shift === 'DAY' ? 'active' : ''}" data-v="DAY">Day</button><button type="button" class="${ipf.shift === 'NIGHT' ? 'active' : ''}" data-v="NIGHT">Night</button></div></div></div>
+        <button class="btn btn-gold btn-block mt-12" id="ipf-apply">${icon('search')} Tampilkan</button></div>
+      ${areaBlocks || '<div class="glass card mt-12"><div class="empty">Belum ada area logsheet aktif.</div></div>'}`;
+  };
+  App.afterRender.foInspection = () => {
+    const d = $('#ipf-date');
+    if (d) d.onchange = () => { ipf.date = d.value || U.shiftWorkDate(); };
+    $$('#ipf-shift button').forEach((b) => b.onclick = () => {
+      $$('#ipf-shift button').forEach((x) => x.classList.remove('active'));
+      b.classList.add('active');
+      ipf.shift = b.dataset.v;
+    });
+    const go = $('#ipf-apply');
+    if (go) go.onclick = () => App.render();
+  };
+
   // ---------- report detail (read-only + PDF) ----------
   App.views.reportDetail = async (id) => {
     let data; try { data = await Api.reports.get(id); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
@@ -647,7 +690,7 @@
     const croForm = `<div class="glass card" style="background:var(--surface-2);box-shadow:none"><div class="card-title">${icon('wrench', 15)} Update Tiket (CRO)</div>
         <div class="grid g-2 mt-12" style="gap:10px"><div class="field"><label>Discipline</label><select class="input" id="tk-disc"><option value="">— pilih —</option><option value="Mechanic" ${(t.maintenance_discipline || '') === 'Mechanic' ? 'selected' : ''}>Mechanic</option><option value="Instrument" ${(t.maintenance_discipline || '') === 'Instrument' ? 'selected' : ''}>Instrument</option><option value="Electric" ${(t.maintenance_discipline || '') === 'Electric' ? 'selected' : ''}>Electric</option></select></div><div class="field"><label>No. notifikasi SAP</label><input class="input mono" id="tk-sap" value="${esc(t.sap_notification_no || '')}" placeholder="Nomor SAP"></input></div></div>
         <div class="flex gap-8 flex-wrap mt-8"><button type="button" class="btn btn-soft btn-sm" id="tk-copy-desc">${icon("clipboard", 14)} Salin deskripsi finding</button><button type="button" class="btn btn-soft btn-sm" id="tk-wa" style="background:#25D366;color:#fff;border-color:#1da851">${icon('message', 14)} Buka WhatsApp</button></div>
-        <div class="small muted mt-4">Pesan disalin otomatis. Di HP: foto bisa ikut lewat menu Bagikan ke WhatsApp. Desktop: buka grup/link WA lalu tempel pesan.</div>
+        <div class="small muted mt-4">Pesan penuh disalin ke clipboard. WhatsApp dibuka dengan teks terisi — pilih kontak atau grup di aplikasi. Di HP, foto bisa ikut lewat Bagikan bila didukung.</div>
         <div class="field mt-12"><label>Status</label><div class="seg seg-wrap" id="tk-status">${statusOpts.map((s) => `<button type="button" class="${t.status === s ? 'active' : ''}" data-v="${s}">${s === 'IN_PROGRESS' ? 'In Progress' : s[0] + s.slice(1).toLowerCase()}</button>`).join('')}</div></div>
         <div class="field"><label>Progress: <b class="mono" id="tk-pct">${t.progress || 0}%</b></label><input type="range" min="0" max="100" step="5" value="${t.progress || 0}" id="tk-range" class="w-full" style="width:100%;accent-color:var(--gold-deep)"></div>
         <div class="grid g-2" style="gap:10px"><div class="field"><label>PIC Maintenance</label><input class="input" id="tk-pic" value="${esc(t.pic_maintenance || '')}"></div><div class="field"><label>Tindak lanjut / catatan</label><input class="input" id="tk-note" placeholder="Contoh: bearing diganti, uji getaran OK"></div></div>
@@ -729,7 +772,6 @@
       waBtn.textContent = 'Menyiapkan…';
       try {
         const [st, tdata] = await Promise.all([Api.settings.get(), Api.maintenance.get(ticketId)]);
-        const link = (st.settings && st.settings.wa_group_link) || '';
         const tpl = (st.settings && st.settings.wa_message_template) || '';
         const disc = ($('#tk-disc') && $('#tk-disc').value) || 'Mechanic';
         const sap = ($('#tk-sap') && $('#tk-sap').value.trim()) || '';
@@ -738,14 +780,12 @@
         const message = ($('#tk-note') && $('#tk-note').value.trim()) || '';
         const body = U.waFillTemplate(tpl, { discipline: disc, message, description, sap_no: sap });
         const photos = U.uniquePhotos([(tdata.finding && tdata.finding.photos) || [], (tdata.ticket && tdata.ticket.photos) || []]);
-        const r = await U.openWhatsAppTicket({ text: body, photos, groupLink: link });
+        const r = await U.openWhatsAppTicket({ text: body, photos });
         if (r.mode === 'cancel') return;
         if (r.mode === 'share-files') {
-          U.toast(`Pilih WhatsApp, lalu grup · ${r.files} foto · pesan disalin`, 'ok');
-        } else if (r.mode === 'link') {
-          U.toast('Pesan disalin — tempel di grup WhatsApp', 'ok');
+          U.toast(`Pilih WhatsApp · ${r.files} foto · pesan disalin`, 'ok');
         } else if (r.mode === 'wa-text') {
-          U.toast(photos.length ? 'Pesan disalin · lampirkan foto dari panel Foto' : 'Pesan disalin — WhatsApp dibuka', photos.length ? 'err' : 'ok');
+          U.toast(photos.length ? 'Pesan disalin · lampirkan foto dari panel Foto jika perlu' : 'Pesan disalin — WhatsApp dibuka dengan teks', 'ok');
         }
       } catch (e) { U.toast(e.message || 'Gagal menyiapkan pesan WA', 'err'); }
       finally { waBtn.disabled = false; waBtn.innerHTML = prevLabel; }
@@ -931,9 +971,8 @@
     } else if (settingsTab === 'wa') {
       const st = await Api.settings.get();
       const s = (st && st.settings) || {};
-      body = `<div class="glass card" style="max-width:640px"><div class="card-title">Grup WhatsApp CRO</div><div class="small muted">Link undangan grup (fallback desktop). Tombol <b>Buka WhatsApp</b> pada tiket menyalin pesan lalu membuka WA langsung (di HP: foto ikut lewat menu Bagikan ke WhatsApp bila didukung; di desktop: link grup atau wa.me dengan teks terisi).</div>
-        <div class="field mt-12"><label>Link grup WhatsApp</label><input class="input" id="wa-link" value="${esc(s.wa_group_link || '')}" placeholder="https://chat.whatsapp.com/..."></div>
-        <div class="field"><label>Format pesan ({discipline}, {message}, {description}, {sap_no})</label><textarea class="input" id="wa-tpl" rows="10" style="resize:vertical;font-family:var(--font-mono,monospace);font-size:12px">${esc(s.wa_message_template || '')}</textarea></div>
+      body = `<div class="glass card" style="max-width:640px"><div class="card-title">Pesan WhatsApp (CRO)</div><div class="small muted">Tombol <b>Buka WhatsApp</b> pada tiket menyalin teks penuh ke clipboard dan membuka WA dengan pesan terisi. Grup atau kontak dipilih di aplikasi WhatsApp.</div>
+        <div class="field mt-12"><label>Format pesan ({discipline}, {message}, {description}, {sap_no})</label><textarea class="input" id="wa-tpl" rows="10" style="resize:vertical;font-family:var(--font-mono,monospace);font-size:12px">${esc(s.wa_message_template || '')}</textarea></div>
         <button class="btn btn-gold mt-12" id="wa-save">${icon('check')} Simpan</button></div>`;
     } else if (settingsTab === 'users') {
       body = await accountsBody();
@@ -957,7 +996,7 @@
       if (n !== n2) { U.toast('Password baru tidak sama', 'err'); return; }
       try { const r = await Api.auth.changePassword({ old_password: o, new_password: n }); App.state.user = r.user; U.toast('Password diubah', 'ok'); App.render(); } catch (e) { U.toast(e.message, 'err'); }
     };
-    const waSave = $('#wa-save'); if (waSave) waSave.onclick = async () => { try { await Api.settings.update({ wa_group_link: $('#wa-link').value.trim(), wa_message_template: $('#wa-tpl').value }); U.toast('Pengaturan WA disimpan', 'ok'); } catch (e) { U.toast(e.message, 'err'); } };
+    const waSave = $('#wa-save'); if (waSave) waSave.onclick = async () => { try { await Api.settings.update({ wa_message_template: $('#wa-tpl').value }); U.toast('Pengaturan WA disimpan', 'ok'); } catch (e) { U.toast(e.message, 'err'); } };
     const add = $('#u-add'); if (add) add.onclick = () => openUserForm(null);
     $$('[data-act="u-edit"]').forEach((b) => b.onclick = async () => { const d = await Api.users.list(); openUserForm(d.users.find((x) => x.user_id === b.dataset.id)); });
     $$('[data-act="u-reset"]').forEach((b) => b.onclick = async () => { if (!confirm('Reset password ke "trial" dan wajib ganti saat login?')) return; try { await Api.users.resetPassword({ user_id: b.dataset.id, new_password: 'trial' }); U.toast('Password direset ke trial', 'ok'); } catch (e) { U.toast(e.message, 'err'); } });
