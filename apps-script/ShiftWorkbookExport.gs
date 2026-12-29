@@ -88,10 +88,92 @@ var ShiftWorkbookExport_ = (function () {
       sh.getRange('A1').setValue(title + ' — impor layout dari template Excel untuk format identik.');
       sh.getRange('B1').setValue('Shift');
       sh.getRange('B4').setValue('Date');
-      sh.getRange(8, 1, 1, 8).setValues([['No', 'Equipment', 'Items', '', 'Start Shift', 'End Shift', 'Unit', 'Note']]);
+      sh.getRange(8, 1, 1, 9).setValues([['No', 'Equipment', '', 'Items', '', 'Start Shift', 'End Shift', 'Unit', 'Note']]);
       sh.getRange('F8:G8').setBackground('#E8F3FF').setFontWeight('bold');
     }
     return sh;
+  }
+
+  function colLetter_(n) {
+    var s = '';
+    while (n > 0) { var m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); }
+    return s;
+  }
+  /** Temukan baris header (berisi teks "Start Shift") di 12 baris pertama. */
+  function findHeaderRow_(sh) {
+    try {
+      var rows = sh.getRange(1, 1, Math.min(12, Math.max(1, sh.getLastRow())), 14).getValues();
+      for (var r = 0; r < rows.length; r++) {
+        for (var c = 0; c < rows[r].length; c++) {
+          if (String(rows[r][c] || '').trim().toLowerCase() === 'start shift') return r + 1;
+        }
+      }
+    } catch (e) {}
+    return 0;
+  }
+  /** Deteksi kolom Start/End/Unit/Note/Items dari baris header aktual. */
+  function headerCols_(sh, headerRow) {
+    var out = { row: 0, start: 'F', end: 'G', unit: 'H', note: 'I', items: 'D', hasStart: false };
+    var hr = headerRow || findHeaderRow_(sh);
+    if (!hr) return out;
+    out.row = hr;
+    out.hasStart = true;
+    try {
+      var row = sh.getRange(hr, 1, 1, 14).getValues()[0] || [];
+      for (var i = 0; i < row.length; i++) {
+        var t = String(row[i] || '').trim().toLowerCase();
+        if (t === 'start shift') out.start = colLetter_(i + 1);
+        else if (t === 'end shift') out.end = colLetter_(i + 1);
+        else if (t === 'unit') out.unit = colLetter_(i + 1);
+        else if (t === 'note') out.note = colLetter_(i + 1);
+        else if (t === 'items') out.items = colLetter_(i + 1);
+      }
+    } catch (e) {}
+    return out;
+  }
+  /** Lembar placeholder: tanpa header "Start Shift", atau header tidak memakai kolom resmi F/G. */
+  function isPlaceholderSheet_(sh) {
+    try {
+      var a1 = String(sh.getRange(1, 1).getValue() || '');
+      if (a1.indexOf('impor layout') >= 0) return true;
+      var hc = headerCols_(sh);
+      if (!hc.hasStart) return true;
+      return String(hc.start).toUpperCase() !== 'F' || String(hc.end).toUpperCase() !== 'G';
+    } catch (e) {}
+    return false;
+  }
+  function migratePlaceholderHeader_(sh) {
+    // Header placeholder dibiarkan apa adanya — kolom dideteksi dari header aktual.
+    return false;
+  }
+  /** Kolom teks item aktual: bandingkan kolom antara header Items dan Start Shift; pilih yang berisi data. */
+  function detectItemsCol_(sh, hc, lastRow) {
+    var startIdx = colIndex_(hc.start);
+    var from = Math.max(1, colIndex_(hc.items));
+    var to = Math.max(from, startIdx - 1);
+    var best = colIndex_(hc.items), bestCount = -1;
+    if (lastRow <= hc.row) return best;
+    for (var c = from; c <= to; c++) {
+      var count = 0;
+      try {
+        var vals = sh.getRange(hc.row + 1, c, lastRow - hc.row, 1).getValues();
+        vals.forEach(function (v) { if (String(v[0] || '').trim()) count++; });
+      } catch (e) {}
+      if (count > bestCount) { bestCount = count; best = c; }
+    }
+    return best;
+  }
+  /** Katalog parameter untuk laporan — snapshot, atau fallback katalog logsheet area. */
+  function paramCatalogForReport_(db, r) {
+    if (typeof Logsheet_ !== 'undefined' && Logsheet_.reportParamCatalog) {
+      return Logsheet_.reportParamCatalog(db, r);
+    }
+    var out = [];
+    var tpl = r && r.template_snapshot && r.template_snapshot.template;
+    (tpl && tpl.groups || []).forEach(function (g) {
+      (g.rows || []).forEach(function (row) { out.push({ id: row.id, item: row.item, unit: row.unit, inputType: row.inputType }); });
+    });
+    return out;
   }
 
   function ensureWorkbookSheets() {
@@ -134,36 +216,33 @@ var ShiftWorkbookExport_ = (function () {
     return idx;
   }
 
-  function upsertStoreFromReport_(storeSh, r) {
+  function upsertStoreFromReport_(storeSh, r, db) {
     if (!r || r.status !== 'SUBMITTED') return;
-    var tpl = r.template_snapshot && r.template_snapshot.template;
-    var groups = tpl && tpl.groups ? tpl.groups : [];
-    if (!groups.length) return;
+    var catalog = paramCatalogForReport_(db, r);
+    if (!catalog.length) return;
     var area = String(r.area || '').toUpperCase();
     var now = new Date().toISOString();
     var last = storeSh.getLastRow();
     var rows = last >= 2 ? storeSh.getRange(2, 1, last - 1, STORE_HEAD.length).getValues() : [];
     var index = storeIndex_(rows);
-    groups.forEach(function (g) {
-      (g.rows || []).forEach(function (row) {
-        var pid = row.id;
-        var val = (r.values || {})[pid];
-        if (val === undefined || val === null) val = '';
-        var key = [r.report_date, r.shift, area, pid].join('|');
-        var rec = index[key] !== undefined ? rows[index[key]].slice() : [
-          r.report_date, r.shift, area, pid, '', '', row.unit || '', '', r.fo_name || '', r.fo_badge || '', now,
-        ];
-        if (r.inspection_type === 'AWAL') rec[4] = String(val);
-        else rec[5] = String(val);
-        if (row.unit) rec[6] = row.unit;
-        var note = (r.notes && r.notes[pid]) || '';
-        if (note) rec[7] = note;
-        rec[8] = r.fo_name || rec[8];
-        rec[9] = r.fo_badge || rec[9];
-        rec[10] = now;
-        if (index[key] !== undefined) rows[index[key]] = rec;
-        else { index[key] = rows.length; rows.push(rec); }
-      });
+    catalog.forEach(function (row) {
+      var pid = row.id;
+      var val = (r.values || {})[pid];
+      if (val === undefined || val === null) val = '';
+      var key = [r.report_date, r.shift, area, pid].join('|');
+      var rec = index[key] !== undefined ? rows[index[key]].slice() : [
+        r.report_date, r.shift, area, pid, '', '', row.unit || '', '', r.fo_name || '', r.fo_badge || '', now,
+      ];
+      if (r.inspection_type === 'AWAL') rec[4] = String(val);
+      else rec[5] = String(val);
+      if (row.unit) rec[6] = row.unit;
+      var note = (r.notes && r.notes[pid]) || '';
+      if (note) rec[7] = note;
+      rec[8] = r.fo_name || rec[8];
+      rec[9] = r.fo_badge || rec[9];
+      rec[10] = now;
+      if (index[key] !== undefined) rows[index[key]] = rec;
+      else { index[key] = rows.length; rows.push(rec); }
     });
     storeSh.clearContents();
     storeSh.appendRow(STORE_HEAD);
@@ -177,10 +256,7 @@ var ShiftWorkbookExport_ = (function () {
     if (last < 2) return;
     var rows = storeSh.getRange(2, 1, last - 1, STORE_HEAD.length).getValues();
     var pids = [];
-    var tpl = r.template_snapshot && r.template_snapshot.template;
-    (tpl && tpl.groups || []).forEach(function (g) {
-      (g.rows || []).forEach(function (row) { if (row.id) pids.push(String(row.id)); });
-    });
+    paramCatalogForReport_(db, r).forEach(function (row) { if (row.id) pids.push(String(row.id)); });
     var keep = rows.filter(function (row) {
       if (String(row[0]) !== String(r.report_date) || String(row[1]) !== String(r.shift)) return true;
       if (String(row[2]) !== String(r.area || '').toUpperCase()) return true;
@@ -206,6 +282,99 @@ var ShiftWorkbookExport_ = (function () {
       if (r[7]) merged[pid].note = r[7];
     });
     return merged;
+  }
+
+  /** Daftar parameter berurutan untuk area (dipakai bila sheet masih placeholder). */
+  function areaCatalog_(db, area) {
+    var out = [];
+    var areas = (db && db.logsheet_areas) || [];
+    var legacy = String(area || '').toUpperCase();
+    var ar = areas.find(function (a) {
+      if (a.active === false) return false;
+      var leg = (typeof Logsheet_ !== 'undefined' && Logsheet_.legacyAreaCode)
+        ? Logsheet_.legacyAreaCode(db, a) : (a.legacy_key || a.code || '');
+      return String(leg || '').toUpperCase() === legacy;
+    });
+    if (ar) {
+      var eqs = (db.logsheet_equipment || []).filter(function (e) { return e.area_id === ar.area_id && e.active !== false; });
+      eqs.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || String(a.name || '').localeCompare(String(b.name || '')); });
+      eqs.forEach(function (eq) {
+        var params = (eq.parameters || []).slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+        params.forEach(function (p) {
+          if (p && p.param_id) out.push({ id: String(p.param_id), item: p.item || p.param_id, unit: p.unit || '', equipment: eq.name || '' });
+        });
+      });
+    }
+    if (!out.length && typeof LogsheetSeedData_ !== 'undefined' && LogsheetSeedData_[legacy]) {
+      (LogsheetSeedData_[legacy] || []).forEach(function (eq) {
+        (eq.parameters || []).forEach(function (p) {
+          if (p && p.param_id) out.push({ id: String(p.param_id), item: p.item || p.param_id, unit: p.unit || '', equipment: eq.name || '' });
+        });
+      });
+    }
+    return out;
+  }
+
+  function normLabel_(v) {
+    return String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+  /** Sheet placeholder (belum layout template resmi): cocokkan baris Item dengan katalog parameter;
+   *  baris yang tidak dikenal (baris judul/section) tidak disentuh; sisa parameter ditambahkan di bawah. */
+  function rebuildPlaceholderMap_(db, mapSh, area, sh, hc, itemsCol) {
+    var catalog = areaCatalog_(db, area);
+    if (!catalog.length) return;
+    var mapLast = mapSh.getLastRow();
+    var keep = [];
+    if (mapLast >= 2) {
+      var mapRows = mapSh.getRange(2, 1, mapLast - 1, 6).getValues();
+      keep = mapRows.filter(function (r) { return String(r[0]) !== area; });
+    }
+    var lastRow = Math.max(sh.getLastRow(), 8);
+    itemsCol = itemsCol || colIndex_(hc.items);
+    var existing = lastRow >= 9 ? sh.getRange(9, itemsCol, lastRow - 8, 1).getValues() : [];
+    var used = {};
+    var newRows = [];
+    function addMap(pid, rowNum, item) {
+      newRows.push([area, String(pid), rowNum, hc.start, hc.end, item || '']);
+    }
+    // Cocokkan tiap baris sheet yang sudah ada dengan parameter: exact dulu, lalu prefix.
+    var firstDataRow = 9;
+    existing.forEach(function (row, idx) {
+      var rowNum = firstDataRow + idx;
+      var label = normLabel_(row[0]);
+      if (!label) return;
+      var hit = catalog.find(function (p) {
+        if (used[p.id]) return false;
+        return normLabel_(p.item) === label;
+      });
+      if (!hit) {
+        hit = catalog.find(function (p) {
+          if (used[p.id]) return false;
+          var a = normLabel_(p.item);
+          if (!a) return false;
+          return a.indexOf(label) === 0 || label.indexOf(a) === 0;
+        });
+      }
+      if (!hit) return;
+      used[hit.id] = 1;
+      addMap(hit.id, rowNum, hit.item);
+    });
+    // Parameter yang belum punya baris ditambahkan di bawah baris terakhir.
+    var nextRow = lastRow + 1;
+    catalog.forEach(function (p) {
+      if (used[p.id]) return;
+      used[p.id] = 1;
+      try {
+        sh.getRange(nextRow, itemsCol).setValue(p.item || p.id);
+        if (p.unit) sh.getRange(nextRow, colIndex_(hc.unit)).setValue(p.unit);
+      } catch (e) {}
+      addMap(p.id, nextRow, p.item);
+      nextRow++;
+    });
+    mapSh.clearContents();
+    mapSh.appendRow(['area', 'param_id', 'row', 'start_col', 'end_col', 'item']);
+    var all = keep.concat(newRows);
+    if (all.length) mapSh.getRange(2, 1, all.length, 6).setValues(all);
   }
 
   function registerDynamicParams_(db, mapSh, area) {
@@ -238,6 +407,16 @@ var ShiftWorkbookExport_ = (function () {
     });
   }
 
+  /** Isi ulang WB_Store dari laporan SUBMITTED tanggal/shift ini (pemulihan bila submit lama gagal simpan). */
+  function ensureStoreForShift_(storeSh, db, date, shift) {
+    if (!db || !db.reports) return 0;
+    var hits = db.reports.filter(function (r) {
+      return r && r.status === 'SUBMITTED' && String(r.report_date) === String(date) && String(r.shift) === String(shift);
+    });
+    hits.forEach(function (r) { try { upsertStoreFromReport_(storeSh, r, db); } catch (e) {} });
+    return hits.length;
+  }
+
   function applyFilter(date, shift, db) {
     if (!date) throw new Error('Tanggal wajib');
     shift = String(shift || 'DAY').toUpperCase();
@@ -249,26 +428,44 @@ var ShiftWorkbookExport_ = (function () {
     filterSh.getRange('B3').setValue(shift);
     var storeSh = ensureStoreSheet_(spreadsheet);
     var mapSh = ensureMapSheet_(spreadsheet);
-    if (db) ['FSF', 'FCF', 'GH'].forEach(function (area) { registerDynamicParams_(db, mapSh, area); });
+    if (db) ensureStoreForShift_(storeSh, db, date, shift);
 
     ['FSF', 'FCF', 'GH'].forEach(function (area) {
       var name = AREA_SHEET[area];
       var sh = spreadsheet.getSheetByName(name);
       if (!sh) return;
+      var wasPlaceholder = isPlaceholderSheet_(sh);
+      migratePlaceholderHeader_(sh);
       try {
         sh.getRange('C1').setValue(shift === 'DAY' ? 'Day Shift' : 'Night Shift');
         sh.getRange('C4').setValue(String(date));
       } catch (e) {}
+      var hc = headerCols_(sh);
+      if (wasPlaceholder) {
+        if (db) rebuildPlaceholderMap_(db, mapSh, area, sh, hc, detectItemsCol_(sh, hc, sh.getLastRow()));
+      } else if (db) {
+        registerDynamicParams_(db, mapSh, area);
+      }
       var map = mapRows_(mapSh, area);
       var vals = mergeStoreForShift_(storeSh, date, shift, area);
+      // Kosongkan nilai shift sebelumnya dulu agar tidak menumpuk dengan data tanggal/shift lain.
+      Object.keys(map).forEach(function (pid) {
+        var loc = map[pid];
+        var rowNum = loc.row;
+        if (!rowNum) return;
+        try {
+          sh.getRange(rowNum, colIndex_(hc.start)).setValue('');
+          sh.getRange(rowNum, colIndex_(hc.end)).setValue('');
+        } catch (e) {}
+      });
       Object.keys(map).forEach(function (pid) {
         var loc = map[pid];
         var v = vals[pid];
         if (!v) return;
-        setCell_(sh, loc.startCol || 'F', loc.row, v.awal);
-        setCell_(sh, loc.endCol || 'G', loc.row, v.akhir);
-        if (v.unit) setCell_(sh, 'H', loc.row, v.unit);
-        if (v.note) setCell_(sh, 'I', loc.row, v.note);
+        setCell_(sh, hc.start, loc.row, v.awal);
+        setCell_(sh, hc.end, loc.row, v.akhir);
+        if (v.unit) setCell_(sh, hc.unit, loc.row, v.unit);
+        if (v.note) setCell_(sh, hc.note, loc.row, v.note);
       });
     });
     filterSh.getRange('B7').setValue(new Date().toISOString());
@@ -278,7 +475,7 @@ var ShiftWorkbookExport_ = (function () {
   function onReportSubmitted(db, r) {
     ensureWorkbookSheets();
     var storeSh = ensureStoreSheet_(ss_());
-    upsertStoreFromReport_(storeSh, r);
+    upsertStoreFromReport_(storeSh, r, db);
     try {
       applyFilter(r.report_date, r.shift, db);
     } catch (e) {
@@ -315,20 +512,17 @@ var ShiftWorkbookExport_ = (function () {
     var rows = [];
     (db.reports || []).forEach(function (r) {
       if (r.status !== 'SUBMITTED') return;
-      var tpl = r.template_snapshot && r.template_snapshot.template;
-      var groups = tpl && tpl.groups ? tpl.groups : [];
-      groups.forEach(function (g) {
-        (g.rows || []).forEach(function (row) {
-          var pid = row.id;
-          var val = (r.values || {})[pid];
-          if (val === undefined || val === null) val = '';
-          var awal = r.inspection_type === 'AWAL' ? String(val) : '';
-          var akhir = r.inspection_type === 'AKHIR' ? String(val) : '';
-          rows.push([
-            r.report_date, r.shift, String(r.area || '').toUpperCase(), pid, awal, akhir,
-            row.unit || '', (r.notes && r.notes[pid]) || '', r.fo_name || '', r.fo_badge || '', r.submitted_at || '',
-          ]);
-        });
+      var catalog = paramCatalogForReport_(db, r);
+      catalog.forEach(function (row) {
+        var pid = row.id;
+        var val = (r.values || {})[pid];
+        if (val === undefined || val === null) val = '';
+        var awal = r.inspection_type === 'AWAL' ? String(val) : '';
+        var akhir = r.inspection_type === 'AKHIR' ? String(val) : '';
+        rows.push([
+          r.report_date, r.shift, String(r.area || '').toUpperCase(), pid, awal, akhir,
+          row.unit || '', (r.notes && r.notes[pid]) || '', r.fo_name || '', r.fo_badge || '', r.submitted_at || '',
+        ]);
       });
     });
     if (rows.length) {

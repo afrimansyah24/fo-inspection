@@ -189,7 +189,7 @@
     },
     shift: { context: () => call('shift.context', {}) },
     dashboard: { summary: () => call('dashboard.summary', {}) },
-    inspection: { progress: (p) => call('inspection.progress', p || {}) },
+    inspection: { progress: (p) => call('inspection.progress', p || {}), report: (p) => call('inspection.report', p || {}) },
     settings: {
       get: () => call('settings.get', {}),
       update: (p) => call('settings.update', p),

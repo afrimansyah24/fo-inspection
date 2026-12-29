@@ -425,7 +425,8 @@
     const badge = st.status === 'SUBMITTED' ? 'b-done' : st.status === 'DRAFT' || st.status === 'REOPENED' ? 'b-progress' : 'b-soft';
     const frac = st.total ? `${st.filled}/${st.total}` : (st.filled ? String(st.filled) : '0');
     const who = st.fo_name ? `<div class="small muted">${esc(st.fo_name)}</div>` : '';
-    return `<div><span class="badge ${badge} small">${esc(st.status)}</span><div class="small mono mt-4">${esc(frac)}</div>${who}</div>`;
+    const viewBtn = st.report_id ? `<button type="button" class="btn btn-soft btn-sm mt-4" data-act="insp-report" data-id="${esc(st.report_id)}">${icon('eye', 13)} Lihat isi</button>` : '';
+    return `<div><span class="badge ${badge} small">${esc(st.status)}</span><div class="small mono mt-4">${esc(frac)}</div>${who}${viewBtn}</div>`;
   }
   App.views.foInspection = async () => {
     if (!App.isAdmin() && !App.isCro()) return '<div class="glass card">Akses FO Inspection hanya untuk Admin dan CRO.</div>';
@@ -450,6 +451,12 @@
       ${areaBlocks || '<div class="glass card mt-12"><div class="empty">Belum ada area logsheet aktif.</div></div>'}`;
   };
   App.afterRender.foInspection = () => {
+    const { sub } = App.parseHash();
+    if (sub) {
+      const back = $('[data-act="insp-back"]');
+      if (back) back.onclick = () => App.go('#/foInspection');
+      return;
+    }
     const d = $('#ipf-date');
     if (d) d.onchange = () => { ipf.date = d.value || U.shiftWorkDate(); };
     $$('#ipf-shift button').forEach((b) => b.onclick = () => {
@@ -459,6 +466,56 @@
     });
     const go = $('#ipf-apply');
     if (go) go.onclick = () => App.render();
+    $$('[data-act="insp-report"]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); App.go('#/foInspection/' + b.dataset.id); });
+  };
+
+  // ---------- FO Inspection detail (read-only isi hasil inspeksi) ----------
+  function inspValueText(v) {
+    if (v === undefined || v === null || v === '') return '<span class="muted">—</span>';
+    if (v === true) return '☑';
+    if (v === false) return '☐';
+    return esc(String(v));
+  }
+  function inspDetailRows(tpl, values, notes) {
+    const rows = [];
+    if (tpl && Array.isArray(tpl.groups)) {
+      for (const g of tpl.groups) {
+        const gr = (g.rows || []);
+        if (!gr.length) continue;
+        rows.push(`<tr class="sec-row"><td colspan="5" style="padding:8px 10px;font-weight:800;background:#FFF8DC">${esc(g.sectionCode || g.section || '')} · ${esc(g.equipment || g.no || '')}</td></tr>`);
+        for (const leaf of gr) {
+          const v = values ? values[leaf.id] : undefined;
+          const note = notes ? notes[leaf.id] : '';
+          rows.push(`<tr><td class="small">${esc(leaf.item || leaf.id)}</td><td><b class="mono">${inspValueText(v)}</b></td><td class="small muted">${esc(leaf.unit || '')}</td><td class="small">${esc(note || '')}</td><td class="small muted mono">${esc(leaf.id || '')}</td></tr>`);
+        }
+      }
+      return rows.join('');
+    }
+    if (tpl && Array.isArray(tpl.params)) {
+      for (const p of tpl.params) {
+        const v = values ? values[p.id] : undefined;
+        const note = notes ? notes[p.id] : '';
+        rows.push(`<tr><td class="small">${esc(p.item || p.id)}</td><td><b class="mono">${inspValueText(v)}</b></td><td class="small muted">${esc(p.unit || '')}</td><td class="small">${esc(note || '')}</td><td class="small muted mono">${esc(p.id || '')}</td></tr>`);
+      }
+      return rows.join('');
+    }
+    return '';
+  }
+  App.views.foInspectionDetail = async (id) => {
+    if (!App.isAdmin() && !App.isCro()) return '<div class="glass card">Akses FO Inspection hanya untuk Admin dan CRO.</div>';
+    let data;
+    try { data = await Api.inspection.report({ report_id: id }); } catch (e) { return `<div class="glass card">${esc(e.message)}</div>`; }
+    const r = data.report || {};
+    const tpl = (r.template && Array.isArray(r.template.groups)) ? r.template : (Array.isArray(r.params) ? { params: r.params } : null);
+    const body = inspDetailRows(tpl, r.values, r.notes) || '<tr><td colspan="5"><div class="empty">Belum ada nilai parameter yang dapat ditampilkan.</div></td></tr>';
+    const findings = (r.findings || []).map((f) => `<div class="small mt-8"><b>${esc(f.finding_id)}</b> · ${esc(String(f.severity || ''))} — ${esc(f.description || '')}</div>`).join('');
+    return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title page-title-sm">Isi Hasil Inspeksi ${esc(r.equipment_name || r.area || '')}</h1><div class="page-sub">${esc(U.fmtDate(r.report_date))} · ${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))} · ${esc(r.fo_name || '')} ${U.statusBadge(r.status)}</div></div>
+        <div class="page-head-actions"><button type="button" class="btn btn-ghost" data-act="insp-back">${icon('chevron')} Kembali</button></div></div>
+      <div class="glass card"><div class="flex gap-8 wrap"><span class="badge b-soft">${esc(r.area || '')}</span>${r.equipment_name ? `<span class="badge b-progress">${esc(r.equipment_name)}</span>` : ''}<span class="small muted">${esc(r.fo_badge || '')}${r.fo_crew ? ' · Grup ' + esc(r.fo_crew) : ''}</span><span class="small muted">Submit: ${esc(U.fmtDateTime(r.submitted_at || ''))}</span></div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>Parameter</th><th>Nilai</th><th>Unit</th><th>Catatan</th><th>ID</th></tr></thead><tbody>${body}</tbody></table></div>
+        ${r.note_bottom ? `<div class="card-title mt-12">Catatan Umum</div><div class="small mt-8" style="white-space:pre-wrap">${esc(r.note_bottom)}</div>` : ''}
+        ${findings ? `<div class="card-title mt-12">Finding</div>${findings}` : ''}
+      </div>`;
   };
 
   // ---------- report detail (read-only + PDF) ----------

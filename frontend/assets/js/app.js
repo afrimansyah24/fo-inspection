@@ -172,7 +172,7 @@
           <div id="lg-err" class="small" style="color:var(--danger);font-weight:700;margin-top:10px;display:none"></div>
           <button class="btn btn-gold btn-block mt-16" type="submit" style="min-height:50px;border-radius:14px;font-size:15px"><span class="btn-txt">Masuk</span><span class="btn-tail">${icon('chevron', 16)}</span></button>
         </form>
-        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.6.2</span></div>
+        <div class="login-foot"><span>Sesi berakhir saat tab ditutup</span><span class="mono">v1.6.3</span></div>
       </section></div></div>`;
     $('#toggle-pw').onclick = () => { const i = $('#lg-pass'); i.type = i.type === 'password' ? 'text' : 'password'; };
     $$('#lg-lang button').forEach((b) => b.onclick = () => {
@@ -225,7 +225,7 @@
 
   App._renderGen = 0;
   function isSubRoute(route, sub) {
-    return route === 'form' || route === 'ticket' || (route === 'reports' && !!sub) || (route === 'shutdown' && !!sub);
+    return route === 'form' || route === 'ticket' || (route === 'reports' && !!sub) || (route === 'shutdown' && !!sub) || (route === 'foInspection' && !!sub);
   }
   function mobileTopHtml(route, isSub) {
     const u = App.state.user;
@@ -302,6 +302,7 @@
     else if (route === 'ticket') html = await App.views.ticket(sub);
     else if (route === 'shutdown' && sub) html = await App.views.shutdownItem(sub);
     else if (route === 'reports' && sub) html = await App.views.reportDetail(sub);
+    else if (route === 'foInspection' && sub) html = await App.views.foInspectionDetail(sub);
     else if (App.views[page]) html = await App.views[page](params);
     else if (App.views[route]) html = await App.views[route](params);
     else html = `<div class="glass card">Halaman tidak ditemukan.</div>`;

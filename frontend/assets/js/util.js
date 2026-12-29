@@ -130,6 +130,7 @@
     shield: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
     activity: '<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>',
     message: '<path d="M21 11.5a8.4 8.4 0 01-1.9 5.4 8.5 8.5 0 01-6.6 3.1 8.4 8.4 0 01-5.4-1.9L3 21l1.9-4.1A8.4 8.4 0 013 11.5 8.5 8.5 0 0111.5 3 8.4 8.4 0 0116.9 4.9 8.5 8.5 0 0121 11.5z"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   };
   U.icon = (n, size) => `<svg width="${size || 18}" height="${size || 18}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 

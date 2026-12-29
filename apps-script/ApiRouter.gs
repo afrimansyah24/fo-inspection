@@ -231,6 +231,7 @@ var ApiRouter_ = (function () {
     'cro.notifications': true,
     'dashboard.summary': true,
     'inspection.progress': true,
+    'inspection.report': true,
   };
   var PUBLIC = { 'auth.login': true };
 
@@ -1156,6 +1157,63 @@ var ApiRouter_ = (function () {
         };
       }),
     };
+  };
+  handlers['inspection.report'] = function (db, u, p) {
+    if (u.role !== 'ADMIN' && u.role !== 'CRO' && u.role !== 'SUPERVISOR') throw new Error('Akses ditolak');
+    p = p || {};
+    var r = null;
+    if (p.report_id) {
+      r = (db.reports || []).find(function (x) { return x.report_id === p.report_id; });
+    }
+    if (!r && p.equipment_id && p.date && p.shift) {
+      r = (db.reports || []).find(function (x) {
+        return x.equipment_id === p.equipment_id && x.report_date === p.date &&
+          x.shift === String(p.shift).toUpperCase() && x.inspection_type === String(p.inspection_type || 'AWAL').toUpperCase() &&
+          x.status === 'SUBMITTED';
+      });
+    }
+    if (!r) throw new Error('Laporan tidak ditemukan');
+    var out = {
+      report_id: r.report_id,
+      area: r.area || '',
+      area_name: '',
+      equipment_id: r.equipment_id || '',
+      equipment_name: r.equipment_name || '',
+      report_date: r.report_date,
+      shift: r.shift,
+      inspection_type: r.inspection_type,
+      status: r.status,
+      fo_name: r.fo_name || '',
+      fo_badge: r.fo_badge || '',
+      fo_crew: r.fo_crew || '',
+      submitted_at: r.submitted_at || '',
+      updated_at: r.updated_at || '',
+      note_bottom: r.note_bottom || '',
+      values: r.values || {},
+      notes: r.notes || {},
+      template: null,
+      findings: [],
+    };
+    var tpl = r.template_snapshot && r.template_snapshot.template;
+    if (tpl) out.template = tpl;
+    try {
+      if (typeof Logsheet_ !== 'undefined' && Logsheet_.reportParamCatalog) {
+        var cat = Logsheet_.reportParamCatalog(db, r);
+        if (cat.length) {
+          out.params = cat.map(function (x) {
+            return { id: x.id, item: x.item, unit: x.unit, inputType: x.inputType };
+          });
+        }
+      }
+    } catch (e) {}
+    var areaRec = (db.logsheet_areas || []).find(function (a) {
+      return a.area_id === r.logsheet_area_id || (typeof Logsheet_ !== 'undefined' && Logsheet_.legacyAreaCode(db, a) === String(r.area || '').toUpperCase());
+    });
+    if (areaRec) out.area_name = areaRec.name || '';
+    (db.findings || []).filter(function (f) { return f.report_id === r.report_id; }).forEach(function (f) {
+      out.findings.push({ finding_id: f.finding_id, param_id: f.param_id || '', param_label: f.param_label || '', description: f.description || '', severity: f.severity || '' });
+    });
+    return { report: out };
   };
   handlers['dashboard.summary'] = function (db, u) {
     var today = todayStr();
