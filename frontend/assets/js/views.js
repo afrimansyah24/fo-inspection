@@ -483,10 +483,12 @@
         const gr = (g.rows || []);
         if (!gr.length) continue;
         rows.push(`<tr class="sec-row"><td colspan="5" style="padding:8px 10px;font-weight:800;background:#FFF8DC">${esc(g.sectionCode || g.section || '')} · ${esc(g.equipment || g.no || '')}</td></tr>`);
-        for (const leaf of gr) {
+        for (const leaf of U.leavesOfGroup(g)) {
+          if (leaf.inputType === 'static') continue;
           const v = values ? values[leaf.id] : undefined;
           const note = notes ? notes[leaf.id] : '';
-          rows.push(`<tr><td class="small">${esc(leaf.item || leaf.id)}</td><td><b class="mono">${inspValueText(v)}</b></td><td class="small muted">${esc(leaf.unit || '')}</td><td class="small">${esc(note || '')}</td><td class="small muted mono">${esc(leaf.id || '')}</td></tr>`);
+          const label = U.leafFullLabel(leaf);
+          rows.push(`<tr><td class="small">${esc(label)}</td><td><b class="mono">${inspValueText(v)}</b></td><td class="small muted">${esc(leaf.unit || '')}</td><td class="small">${esc(note || '')}</td><td class="small muted mono">${esc(leaf.id || '')}</td></tr>`);
         }
       }
       return rows.join('');

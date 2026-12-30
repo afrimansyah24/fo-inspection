@@ -97,20 +97,38 @@
     };
   }
 
+  function subParamRowHtml(s) {
+    const sid = (s && s.sub_id) || U.uid('SP');
+    const label = (s && (s.label || s.item)) || '';
+    return `<div class="sub-param-row flex gap-8 items-end mt-4" data-sub-id="${esc(sid)}">
+      <div class="field grow min-w-0"><label class="small muted">Tag / sub-item</label><input class="input sp-label" value="${esc(label)}" placeholder="PS01-BU1101A (GB15)"></div>
+      <div class="field" style="min-width:88px;flex-shrink:0"><label class="small muted">Unit</label><input class="input sp-unit" value="${esc((s && s.unit) || '')}" placeholder="ops."></div>
+      <button type="button" class="btn btn-ghost btn-sm" data-act="rm-sub" aria-label="Hapus sub-parameter">${icon('trash', 14)}</button>
+    </div>`;
+  }
+
   function paramRowHtml(p, i) {
-    p = p || { param_id: U.uid('P'), item: '', sub: '', unit: '', inputType: 'text', options: [], sort: i + 1 };
+    p = p || { param_id: U.uid('P'), item: '', sub: '', unit: '', inputType: 'text', options: [], sub_parameters: [], sort: i + 1 };
     const opts = (p.options || []).join(', ');
+    const subs = (p.sub_parameters || []).length
+      ? (p.sub_parameters || []).map((s) => subParamRowHtml(s)).join('')
+      : '';
     return `<div class="glass card param-row" style="box-shadow:none;background:var(--surface-2);padding:10px" data-idx="${i}" data-pid="${esc(p.param_id)}">
       <div class="flex items-center justify-between gap-8" style="margin-bottom:6px">
         <span class="small muted">Parameter #${i + 1}</span>
         <button type="button" class="btn btn-danger btn-sm" data-act="rm-param" aria-label="Hapus parameter">${icon('trash', 14)} Hapus parameter</button>
       </div>
       <div class="grid g-2 gap-8">
-        <div class="field"><label>Label parameter</label><input class="input pr-item" value="${esc(p.item)}"></div>
-        <div class="field"><label>Sub / keterangan</label><input class="input pr-sub" value="${esc(p.sub || '')}"></div>
+        <div class="field"><label>Judul parameter / panel</label><input class="input pr-item" value="${esc(p.item)}" placeholder="Natural Gas Burner"></div>
+        <div class="field"><label>Pertanyaan / sub judul (opsional)</label><input class="input pr-sub" value="${esc(p.sub || '')}" placeholder="Is the burner installed?"></div>
         <div class="field"><label>Unit</label><input class="input pr-unit" value="${esc(p.unit || '')}"></div>
         <div class="field"><label>Tipe input</label><select class="input pr-type">${INPUT_TYPES.map((t) => `<option value="${t.v}" ${p.inputType === t.v ? 'selected' : ''}>${t.l}</option>`).join('')}</select></div>
         <div class="field g-span-2"><label>Opsi (pisahkan koma, untuk select/status)</label><input class="input pr-opts" value="${esc(opts)}" placeholder="RUN, STOP"></div>
+        <div class="field g-span-2">
+          <label>Sub-parameter <span class="muted">(opsional — tiap tag/burner dalam QR yang sama)</span></label>
+          <div class="sub-params-host mt-4">${subs || '<div class="small muted pr-sub-hint">Kosong = satu baris isian biasa. Tambah sub-parameter bila satu item punya banyak unit (contoh tiap GB15/GB16).</div>'}</div>
+          <button type="button" class="btn btn-soft btn-sm mt-8" data-act="add-sub">${icon('plus', 14)} Sub-parameter</button>
+        </div>
       </div>
     </div>`;
   }
@@ -119,6 +137,11 @@
     return $$('.param-row', root).map((row, i) => {
       const optsRaw = $('.pr-opts', row).value.trim();
       const options = optsRaw ? optsRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
+      const sub_parameters = $$('.sub-param-row', row).map((sr) => ({
+        sub_id: sr.dataset.subId || U.uid('SP'),
+        label: $('.sp-label', sr).value.trim(),
+        unit: $('.sp-unit', sr).value.trim(),
+      })).filter((s) => s.label);
       return {
         param_id: row.dataset.pid || U.uid('P'),
         item: $('.pr-item', row).value.trim(),
@@ -126,9 +149,17 @@
         unit: $('.pr-unit', row).value.trim(),
         inputType: $('.pr-type', row).value,
         options,
+        sub_parameters,
         sort: i + 1,
       };
     }).filter((p) => p.item);
+  }
+
+  function paramLeafCount(eq) {
+    return (eq.parameters || []).reduce((n, p) => {
+      const subs = (p.sub_parameters || []).filter((s) => s && (s.label || s.item));
+      return n + (subs.length ? subs.length : 1);
+    }, 0);
   }
 
   function openEquipmentForm(eq, areaId) {
@@ -166,6 +197,31 @@
           if (row) row.remove();
         };
       });
+      $$('[data-act="add-sub"]', scope).forEach((b) => {
+        b.onclick = () => {
+          const row = b.closest('.param-row');
+          if (!row) return;
+          const host = $('.sub-params-host', row);
+          if (!host) return;
+          const hint = $('.pr-sub-hint', host);
+          if (hint) hint.remove();
+          host.insertAdjacentHTML('beforeend', subParamRowHtml(null));
+          bindParamRows(row);
+        };
+      });
+      $$('[data-act="rm-sub"]', scope).forEach((b) => {
+        b.onclick = () => {
+          const sr = b.closest('.sub-param-row');
+          const row = b.closest('.param-row');
+          if (sr) sr.remove();
+          if (row) {
+            const host = $('.sub-params-host', row);
+            if (host && !$$('.sub-param-row', host).length) {
+              host.innerHTML = '<div class="small muted pr-sub-hint">Kosong = satu baris isian biasa. Tambah sub-parameter bila satu item punya banyak unit.</div>';
+            }
+          }
+        };
+      });
     }
     bindParamRows(root);
     $('#le-save', root).onclick = async () => {
@@ -197,7 +253,7 @@
     const areaOpts = areas.map((a) => `<option value="${esc(a.area_id)}" ${a.area_id === st.areaId ? 'selected' : ''}>${esc(a.code)} — ${esc(a.name)}</option>`).join('');
     const eqRows = st.equipment.map((e) => `<tr>
       <td><b class="small">${esc(e.name)}</b>${e.section_code ? `<div class="mono small muted">${esc(e.section_code)}</div>` : ''}</td>
-      <td class="small">${(e.parameters || []).length} parameter</td>
+      <td class="small">${paramLeafCount(e)} baris isian${(e.parameters || []).some((p) => (p.sub_parameters || []).length) ? ' <span class="muted">(sub-param)</span>' : ''}</td>
       <td>${e.active === false ? '<span class="badge b-cancelled">Nonaktif</span>' : '<span class="badge b-done">Aktif</span>'}</td>
       <td class="mono small" style="max-width:140px;overflow:hidden;text-overflow:ellipsis">${esc(e.qr_token || '')}</td>
       <td><button class="btn btn-soft btn-sm" data-act="eq-edit" data-id="${esc(e.equipment_id)}">Ubah</button>

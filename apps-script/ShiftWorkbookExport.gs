@@ -49,6 +49,7 @@ var ShiftWorkbookExport_ = (function () {
       sh.setFrozenRows(1);
       sh.hideSheet();
     }
+    try { sh.getRange(1, 1, sh.getMaxRows(), 1).setNumberFormat('@'); } catch (e) {}
     return sh;
   }
 
@@ -171,7 +172,20 @@ var ShiftWorkbookExport_ = (function () {
     var out = [];
     var tpl = r && r.template_snapshot && r.template_snapshot.template;
     (tpl && tpl.groups || []).forEach(function (g) {
-      (g.rows || []).forEach(function (row) { out.push({ id: row.id, item: row.item, unit: row.unit, inputType: row.inputType }); });
+      (g.rows || []).forEach(function (row) {
+        if (row.kind === 'block' && row.subrows && row.subrows.length) {
+          row.subrows.forEach(function (sr) {
+            out.push({
+              id: sr.id,
+              item: (row.item || '') + (sr.sub ? ' — ' + sr.sub : ''),
+              unit: sr.unit || row.unit,
+              inputType: sr.inputType || row.inputType,
+            });
+          });
+        } else {
+          out.push({ id: row.id, item: row.item, unit: row.unit, inputType: row.inputType });
+        }
+      });
     });
     return out;
   }
@@ -226,6 +240,30 @@ var ShiftWorkbookExport_ = (function () {
     var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
     if (m) return m[1] + '-' + m[2] + '-' + m[3];
     return s;
+  }
+  /** Baris header template resmi (untuk koreksi offset bila layout bergeser). */
+  var AREA_HEADER_ROW = { FSF: 8, FCF: 6, GH: 6 };
+  /** Tulis shift & tanggal kerja di samping label "Shift" / "Date" (FCF/GH: C3, FSF: C4). */
+  function writeAreaMeta_(sh, date, shift) {
+    var shiftText = shift === 'DAY' ? 'Day Shift' : 'Night Shift';
+    var dateText = normDate_(date);
+    try {
+      var block = sh.getRange(1, 1, 6, 10).getValues();
+      for (var r = 0; r < block.length; r++) {
+        for (var c = 0; c < block[r].length - 1; c++) {
+          var label = String(block[r][c] || '').trim().toLowerCase();
+          if (label === 'shift') sh.getRange(r + 1, c + 2).setValue(shiftText);
+          if (label === 'date') sh.getRange(r + 1, c + 2).setValue(dateText);
+        }
+      }
+    } catch (e) {}
+    try { sh.getRange('C1').setValue(shiftText); } catch (e2) {}
+  }
+  function mapDataRow_(area, hc, mapRow) {
+    var row = Number(mapRow);
+    if (!row || !hc || !hc.row) return row;
+    var ref = AREA_HEADER_ROW[String(area || '').toUpperCase()] || hc.row;
+    return row + (hc.row - ref);
   }
   /** Baca isi WB_Store dengan kolom tanggal dinormalisasi ke string yyyy-MM-dd. */
   function readStoreRows_(storeSh) {
@@ -326,7 +364,11 @@ var ShiftWorkbookExport_ = (function () {
       eqs.forEach(function (eq) {
         var params = (eq.parameters || []).slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
         params.forEach(function (p) {
-          if (p && p.param_id) out.push({ id: String(p.param_id), item: p.item || p.param_id, unit: p.unit || '', equipment: eq.name || '' });
+          var leaves = (typeof Logsheet_ !== 'undefined' && Logsheet_.parameterLeaves)
+            ? Logsheet_.parameterLeaves(p, eq) : [{ id: String(p.param_id), item: p.item, unit: p.unit || '', equipment: eq.name || '' }];
+          leaves.forEach(function (leaf) {
+            if (leaf && leaf.id) out.push({ id: String(leaf.id), item: leaf.item || leaf.id, unit: leaf.unit || '', equipment: leaf.equipment || eq.name || '' });
+          });
         });
       });
     }
@@ -421,12 +463,20 @@ var ShiftWorkbookExport_ = (function () {
       eqs.filter(function (e) { return e.area_id === ar.area_id && e.active !== false; }).forEach(function (eq) {
         var params = eq.parameters || [];
         params.forEach(function (p) {
-          var pid = p.param_id;
-          if (!pid || map[pid]) return;
-          setCell_(sh, 'D', nextRow, p.item || pid);
-          mapSh.appendRow([area, pid, nextRow, 'F', 'G', p.item || '']);
-          map[pid] = { row: nextRow, startCol: 'F', endCol: 'G' };
-          nextRow++;
+          var leaves = (typeof Logsheet_ !== 'undefined' && Logsheet_.parameterLeaves)
+            ? Logsheet_.parameterLeaves(p, eq) : [];
+          if (!leaves.length && p.param_id) {
+            leaves = [{ id: String(p.param_id), item: p.item || p.param_id, sub: '', parentItem: p.item }];
+          }
+          leaves.forEach(function (leaf) {
+            var pid = leaf.id;
+            if (!pid || map[pid]) return;
+            var sheetLabel = leaf.sub || leaf.item || leaf.parentItem || pid;
+            setCell_(sh, 'D', nextRow, sheetLabel);
+            mapSh.appendRow([area, pid, nextRow, 'F', 'G', sheetLabel]);
+            map[pid] = { row: nextRow, startCol: 'F', endCol: 'G' };
+            nextRow++;
+          });
         });
       });
     });
@@ -443,7 +493,8 @@ var ShiftWorkbookExport_ = (function () {
   }
 
   function applyFilter(date, shift, db) {
-    if (!date) throw new Error('Tanggal wajib');
+    date = normDate_(date);
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new Error('Tanggal wajib (format YYYY-MM-DD)');
     shift = String(shift || 'DAY').toUpperCase();
     if (shift !== 'DAY' && shift !== 'NIGHT') throw new Error('Shift harus DAY atau NIGHT');
     var spreadsheet = ss_();
@@ -461,10 +512,7 @@ var ShiftWorkbookExport_ = (function () {
       if (!sh) return;
       var wasPlaceholder = isPlaceholderSheet_(sh);
       migratePlaceholderHeader_(sh);
-      try {
-        sh.getRange('C1').setValue(shift === 'DAY' ? 'Day Shift' : 'Night Shift');
-        sh.getRange('C4').setValue(String(date));
-      } catch (e) {}
+      writeAreaMeta_(sh, date, shift);
       var hc = headerCols_(sh);
       if (wasPlaceholder) {
         if (db) rebuildPlaceholderMap_(db, mapSh, area, sh, hc, detectItemsCol_(sh, hc, sh.getLastRow()));
@@ -476,7 +524,7 @@ var ShiftWorkbookExport_ = (function () {
       // Kosongkan nilai shift sebelumnya dulu agar tidak menumpuk dengan data tanggal/shift lain.
       Object.keys(map).forEach(function (pid) {
         var loc = map[pid];
-        var rowNum = loc.row;
+        var rowNum = mapDataRow_(area, hc, loc.row);
         if (!rowNum) return;
         try {
           sh.getRange(rowNum, colIndex_(hc.start)).setValue('');
@@ -487,14 +535,28 @@ var ShiftWorkbookExport_ = (function () {
         var loc = map[pid];
         var v = vals[pid];
         if (!v) return;
-        setCell_(sh, hc.start, loc.row, v.awal);
-        setCell_(sh, hc.end, loc.row, v.akhir);
-        if (v.unit) setCell_(sh, hc.unit, loc.row, v.unit);
-        if (v.note) setCell_(sh, hc.note, loc.row, v.note);
+        var rowNum = mapDataRow_(area, hc, loc.row);
+        if (!rowNum) return;
+        setCell_(sh, hc.start, rowNum, v.awal);
+        setCell_(sh, hc.end, rowNum, v.akhir);
+        if (v.unit) setCell_(sh, hc.unit, rowNum, v.unit);
+        if (v.note) setCell_(sh, hc.note, rowNum, v.note);
       });
     });
     filterSh.getRange('B7').setValue(new Date().toISOString());
     return { date: String(date), shift: shift };
+  }
+
+  /** Baca tanggal/shift dari sheet Filter Laporan lalu terapkan (menu spreadsheet). */
+  function applyFilterFromSheet(db) {
+    var spreadsheet = ss_();
+    var filterSh = ensureFilterSheet_(spreadsheet);
+    var date = normDate_(filterSh.getRange('B2').getValue());
+    var shift = String(filterSh.getRange('B3').getValue() || 'DAY').toUpperCase();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new Error('Tanggal di Filter Laporan!B2 tidak valid. Gunakan YYYY-MM-DD (contoh 2026-12-29) atau pilih tanggal dari kalender.');
+    }
+    return applyFilter(date, shift, db);
   }
 
   function onReportSubmitted(db, r) {
@@ -545,7 +607,7 @@ var ShiftWorkbookExport_ = (function () {
         var awal = r.inspection_type === 'AWAL' ? String(val) : '';
         var akhir = r.inspection_type === 'AKHIR' ? String(val) : '';
         rows.push([
-          r.report_date, r.shift, String(r.area || '').toUpperCase(), pid, awal, akhir,
+          normDate_(r.report_date), r.shift, String(r.area || '').toUpperCase(), pid, awal, akhir,
           row.unit || '', (r.notes && r.notes[pid]) || '', r.fo_name || '', r.fo_badge || '', r.submitted_at || '',
         ]);
       });
@@ -573,6 +635,7 @@ var ShiftWorkbookExport_ = (function () {
     onReportSubmitted: onReportSubmitted,
     onReportPurged: onReportPurged,
     applyFilter: applyFilter,
+    applyFilterFromSheet: applyFilterFromSheet,
     workbookData: workbookData,
     rebuildStoreFromDb: rebuildStoreFromDb,
     FILTER_SHEET: FILTER_SHEET,

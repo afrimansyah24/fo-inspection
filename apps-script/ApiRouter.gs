@@ -59,9 +59,15 @@ var ApiRouter_ = (function () {
     var filled = 0;
     (tpl && tpl.groups || []).forEach(function (g) {
       (g.rows || []).forEach(function (row) {
-        total++;
-        var v = (r.values || {})[row.id];
-        if (v !== undefined && v !== null && String(v) !== '') filled++;
+        var leaves = [];
+        if (row.kind === 'block' && row.subrows && row.subrows.length) leaves = row.subrows;
+        else if (row.inputType !== 'static') leaves = [row];
+        leaves.forEach(function (leaf) {
+          total++;
+          var v = (r.values || {})[leaf.id];
+          if (v !== undefined && v !== null && String(v) !== '' && v !== false) filled++;
+          else if (v === true) filled++;
+        });
       });
     });
     if (!total && r.values) {

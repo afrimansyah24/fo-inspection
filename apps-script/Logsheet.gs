@@ -40,12 +40,61 @@ var Logsheet_ = (function () {
     return [];
   }
 
-  function equipTemplate_(db, areaRec, eq) {
-    var params = (eq.parameters || []).slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
-    var rows = params.map(function (p) {
+  function subParamId_(parentId, subId) {
+    return String(parentId) + '__' + String(subId);
+  }
+
+  function normalizedSubParams_(p) {
+    return (p && p.sub_parameters ? p.sub_parameters : []).filter(function (s) {
+      return s && String(s.label || s.item || '').trim();
+    });
+  }
+
+  /** Satu entri per baris isian FO — parameter biasa, atau tiap sub-parameter bila ada. */
+  function parameterLeaves_(p, eq) {
+    var out = [];
+    if (!p || !p.param_id) return out;
+    var eqName = (eq && eq.name) || '';
+    var sec = (eq && eq.section_code) || '';
+    var subs = normalizedSubParams_(p);
+    if (subs.length) {
+      subs.forEach(function (s, si) {
+        var sid = s.sub_id || ('s' + (si + 1));
+        var label = String(s.label || s.item || '').trim();
+        var unit = (s.unit != null && String(s.unit).trim() !== '') ? String(s.unit).trim() : (p.unit || '');
+        var subDef = s.inputType ? { inputType: s.inputType } : p;
+        out.push({
+          id: subParamId_(p.param_id, sid),
+          item: (p.item || '') + (label ? ' — ' + label : ''),
+          sub: label,
+          parentItem: p.item || '',
+          unit: unit,
+          inputType: formInputType(subDef),
+          section: sec,
+          equipment: eqName,
+        });
+      });
+      return out;
+    }
+    out.push({
+      id: String(p.param_id),
+      item: p.item || '',
+      sub: p.sub || '',
+      parentItem: p.item || '',
+      unit: p.unit || '',
+      inputType: formInputType(p),
+      section: sec,
+      equipment: eqName,
+    });
+    return out;
+  }
+
+  function paramRowFromLogsheet_(p) {
+    var subs = normalizedSubParams_(p);
+    if (subs.length) {
       return {
         id: p.param_id,
-        kind: 'row',
+        kind: 'block',
         item: p.item || '',
         sub: p.sub || '',
         unit: p.unit || '',
@@ -54,8 +103,42 @@ var Logsheet_ = (function () {
         options: formOptions(p),
         highlight: !!p.highlight,
         boxes: p.boxes || [],
+        subrows: subs.map(function (s, si) {
+          var sid = s.sub_id || ('s' + (si + 1));
+          var label = String(s.label || s.item || '').trim();
+          var unit = (s.unit != null && String(s.unit).trim() !== '') ? String(s.unit).trim() : (p.unit || '');
+          var subDef = s.inputType ? { inputType: s.inputType } : p;
+          return {
+            id: subParamId_(p.param_id, sid),
+            kind: 'row',
+            sub: label,
+            unit: unit,
+            note: s.note || '',
+            inputType: formInputType(subDef),
+            options: (s.options && s.options.length) ? s.options : formOptions(p),
+            highlight: !!p.highlight,
+            boxes: [],
+          };
+        }),
       };
-    });
+    }
+    return {
+      id: p.param_id,
+      kind: 'row',
+      item: p.item || '',
+      sub: p.sub || '',
+      unit: p.unit || '',
+      note: p.note || '',
+      inputType: formInputType(p),
+      options: formOptions(p),
+      highlight: !!p.highlight,
+      boxes: p.boxes || [],
+    };
+  }
+
+  function equipTemplate_(db, areaRec, eq) {
+    var params = (eq.parameters || []).slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+    var rows = params.map(paramRowFromLogsheet_);
     var sec = eq.section_code || '1';
     return {
       mode: 'equipment',
@@ -311,7 +394,14 @@ var Logsheet_ = (function () {
     if (tpl && tpl.groups) {
       tpl.groups.forEach(function (g) {
         (g.rows || []).forEach(function (row) {
-          push(row.id, row.item, row.unit, row.inputType, g.sectionCode || g.section || '', g.equipment || '');
+          if (row.kind === 'block' && row.subrows && row.subrows.length) {
+            row.subrows.forEach(function (sr) {
+              var label = (row.item || '') + (sr.sub ? ' — ' + sr.sub : '');
+              push(sr.id, label, sr.unit || row.unit, sr.inputType || row.inputType, g.sectionCode || g.section || '', g.equipment || '');
+            });
+          } else {
+            push(row.id, row.item, row.unit, row.inputType, g.sectionCode || g.section || '', g.equipment || '');
+          }
         });
       });
     }
@@ -333,7 +423,9 @@ var Logsheet_ = (function () {
       eqs.forEach(function (eq) {
         var params = (eq.parameters || []).slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
         params.forEach(function (p) {
-          push(p.param_id, p.item, p.unit, formInputType(p), eq.section_code || '', eq.name || '');
+          parameterLeaves_(p, eq).forEach(function (leaf) {
+            push(leaf.id, leaf.item, leaf.unit, leaf.inputType, leaf.section, leaf.equipment);
+          });
         });
       });
     }
@@ -351,6 +443,7 @@ var Logsheet_ = (function () {
   return {
     areaToken: areaToken,
     reportParamCatalog: reportParamCatalog,
+    parameterLeaves: parameterLeaves_,
     eqToken: eqToken,
     parseQr: parseQr,
     resolve: resolve,

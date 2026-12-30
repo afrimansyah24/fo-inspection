@@ -54,14 +54,10 @@ function onOpen() {
 
 function applyWorkbookFilterFromSheet() {
   if (typeof ShiftWorkbookExport_ === 'undefined') throw new Error('ShiftWorkbookExport belum terpasang');
-  var ss = SpreadsheetApp.openById(Config_.spreadsheetId());
-  var sh = ss.getSheetByName(ShiftWorkbookExport_.FILTER_SHEET);
-  if (!sh) throw new Error('Sheet Filter Laporan belum ada — jalankan setupDatabase');
-  var date = String(sh.getRange('B2').getValue() || '');
-  var shift = String(sh.getRange('B3').getValue() || 'DAY');
+  var result;
   Db_.read(function (db) {
-    ShiftWorkbookExport_.applyFilter(date, shift, db);
+    result = ShiftWorkbookExport_.applyFilterFromSheet(db);
   });
-  SpreadsheetApp.getActiveSpreadsheet().toast('Filter diterapkan: ' + date + ' · ' + shift, 'FO Inspection', 5);
+  SpreadsheetApp.getActiveSpreadsheet().toast('Filter diterapkan: ' + (result && result.date) + ' · ' + (result && result.shift), 'FO Inspection', 5);
 }
 
