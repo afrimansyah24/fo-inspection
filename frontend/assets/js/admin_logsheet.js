@@ -144,23 +144,48 @@
     };
   }
 
-  function subParamRowHtml(s) {
+  function typeOptions(sel) {
+    return INPUT_TYPES.map((t) => `<option value="${t.v}" ${sel === t.v ? 'selected' : ''}>${t.l}</option>`).join('');
+  }
+
+  function subsInheritDefault(p) {
+    if (!p) return true;
+    if (p.subs_inherit === false) return false;
+    if (p.subs_inherit === true) return true;
+    const subs = (p.sub_parameters || []).filter((s) => s && (s.label || s.item));
+    if (!subs.length) return true;
+    const pu = String(p.unit || '').trim();
+    const pt = String(p.inputType || 'text');
+    return !subs.some((s) => {
+      const su = String(s.unit || '').trim();
+      if (su && su !== pu) return true;
+      if (s.inputType && String(s.inputType) !== pt) return true;
+      return false;
+    });
+  }
+
+  function subParamRowHtml(s, inherit) {
     const sid = (s && s.sub_id) || U.uid('SP');
     const label = (s && (s.label || s.item)) || '';
-    return `<div class="sub-param-row flex gap-8 items-end mt-4" data-sub-id="${esc(sid)}">
-      <div class="field grow min-w-0"><label class="small muted">Tag / sub-item</label><input class="input sp-label" value="${esc(label)}" placeholder="PS01-BU1101A (GB15)"></div>
-      <div class="field" style="min-width:88px;flex-shrink:0"><label class="small muted">Unit</label><input class="input sp-unit" value="${esc((s && s.unit) || '')}" placeholder="ops."></div>
+    const typ = (s && s.inputType) || 'text';
+    return `<div class="sub-param-row" data-sub-id="${esc(sid)}">
+      <div class="sp-fields">
+        <div class="field"><label>Tag / sub-item</label><input class="input sp-label" value="${esc(label)}" placeholder="PS01-BU1101A (GB15)"></div>
+        <div class="field sp-extra"><label>Unit</label><input class="input sp-unit" value="${esc((s && s.unit) || '')}" placeholder="kPa"></div>
+        <div class="field sp-extra"><label>Tipe input</label><select class="input sp-type">${typeOptions(typ)}</select></div>
+      </div>
       <button type="button" class="btn btn-ghost btn-sm" data-act="rm-sub" aria-label="Hapus sub-parameter">${icon('trash', 14)}</button>
     </div>`;
   }
 
   function paramRowHtml(p, i) {
-    p = p || { param_id: U.uid('P'), item: '', sub: '', unit: '', inputType: 'text', options: [], sub_parameters: [], sort: i + 1 };
+    p = p || { param_id: U.uid('P'), item: '', sub: '', unit: '', inputType: 'text', options: [], sub_parameters: [], subs_inherit: true, sort: i + 1 };
     const opts = (p.options || []).join(', ');
+    const inherit = subsInheritDefault(p);
     const subs = (p.sub_parameters || []).length
-      ? (p.sub_parameters || []).map((s) => subParamRowHtml(s)).join('')
+      ? (p.sub_parameters || []).map((s) => subParamRowHtml(s, inherit)).join('')
       : '';
-    return `<div class="glass card param-row" style="box-shadow:none;background:var(--surface-2);padding:10px" data-idx="${i}" data-pid="${esc(p.param_id)}">
+    return `<div class="glass card param-row${inherit ? ' subs-inherit' : ''}" style="box-shadow:none;background:var(--surface-2);padding:10px" data-idx="${i}" data-pid="${esc(p.param_id)}">
       <div class="flex items-center justify-between gap-8" style="margin-bottom:6px">
         <span class="small muted">Parameter #${i + 1}</span>
         <button type="button" class="btn btn-danger btn-sm" data-act="rm-param" aria-label="Hapus parameter">${icon('trash', 14)} Hapus parameter</button>
@@ -169,11 +194,12 @@
         <div class="field"><label>Judul parameter / pertanyaan</label><input class="input pr-item" value="${esc(p.item)}" placeholder="Is the burner installed?"></div>
         <div class="field"><label>Catatan (opsional)</label><input class="input pr-sub" value="${esc(p.sub || '')}" placeholder=""></div>
         <div class="field"><label>Unit</label><input class="input pr-unit" value="${esc(p.unit || '')}"></div>
-        <div class="field"><label>Tipe input</label><select class="input pr-type">${INPUT_TYPES.map((t) => `<option value="${t.v}" ${p.inputType === t.v ? 'selected' : ''}>${t.l}</option>`).join('')}</select></div>
+        <div class="field"><label>Tipe input</label><select class="input pr-type">${typeOptions(p.inputType)}</select></div>
         <div class="field g-span-2"><label>Opsi (pisahkan koma, untuk select/status)</label><input class="input pr-opts" value="${esc(opts)}" placeholder="Installed, Not Installed"></div>
         <div class="field g-span-2">
           <label>Sub-parameter <span class="muted">(opsional — tiap tag/burner dalam QR equipment yang sama)</span></label>
-          <div class="sub-params-host mt-4">${subs || '<div class="small muted pr-sub-hint">Kosong = satu baris isian. Tambah sub-parameter bila satu item punya banyak unit (GB15, GB16, …).</div>'}</div>
+          <label class="pr-inherit"><input type="checkbox" class="pr-same" ${inherit ? 'checked' : ''}> Unit dan tipe input sub-parameter sama dengan parameter</label>
+          <div class="sub-params-host">${subs || '<div class="small muted pr-sub-hint">Kosong = satu baris isian. Tambah sub-parameter bila satu item punya banyak unit (GB15, GB16, …).</div>'}</div>
           <button type="button" class="btn btn-soft btn-sm mt-8" data-act="add-sub">${icon('plus', 14)} Sub-parameter</button>
         </div>
       </div>
@@ -184,19 +210,29 @@
     return $$('.param-row', root).map((row, i) => {
       const optsRaw = $('.pr-opts', row).value.trim();
       const options = optsRaw ? optsRaw.split(',').map((s) => s.trim()).filter(Boolean) : [];
-      const sub_parameters = $$('.sub-param-row', row).map((sr) => ({
-        sub_id: sr.dataset.subId || U.uid('SP'),
-        label: $('.sp-label', sr).value.trim(),
-        unit: $('.sp-unit', sr).value.trim(),
-      })).filter((s) => s.label);
+      const inherit = !!($('.pr-same', row) && $('.pr-same', row).checked);
+      const parentUnit = $('.pr-unit', row).value.trim();
+      const parentType = $('.pr-type', row).value;
+      const sub_parameters = $$('.sub-param-row', row).map((sr) => {
+        const rec = {
+          sub_id: sr.dataset.subId || U.uid('SP'),
+          label: $('.sp-label', sr).value.trim(),
+        };
+        if (!inherit) {
+          rec.unit = ($('.sp-unit', sr) && $('.sp-unit', sr).value.trim()) || '';
+          rec.inputType = ($('.sp-type', sr) && $('.sp-type', sr).value) || parentType;
+        }
+        return rec;
+      }).filter((s) => s.label);
       return {
         param_id: row.dataset.pid || U.uid('P'),
         item: $('.pr-item', row).value.trim(),
         sub: $('.pr-sub', row).value.trim(),
-        unit: $('.pr-unit', row).value.trim(),
-        inputType: $('.pr-type', row).value,
+        unit: parentUnit,
+        inputType: parentType,
         options,
         sub_parameters,
+        subs_inherit: inherit,
         sort: i + 1,
       };
     }).filter((p) => p.item);
@@ -234,6 +270,8 @@
       <div id="le-params" class="flex flex-col gap-8 mt-8">${rows}</div>
       ${!isNew && eq.qr_token ? `<div class="mt-12">${qrBox(eq.qr_token, 'QR Equipment — cetak untuk kotak alat')}</div>` : ''}
       <button class="btn btn-gold btn-block mt-16" id="le-save">${icon('check')} Simpan</button>`);
+    const modalEl = root.querySelector('.modal');
+    if (modalEl) modalEl.classList.add('modal-wide');
     mountQrCodes(root);
     $$('[data-act="copy-token"]', root).forEach((b) => { b.onclick = () => copyToken(b.dataset.token); });
     const paramsHost = $('#le-params', root);
@@ -258,8 +296,30 @@
           if (!host) return;
           const hint = $('.pr-sub-hint', host);
           if (hint) hint.remove();
-          host.insertAdjacentHTML('beforeend', subParamRowHtml(null));
+          const inherit = !!($('.pr-same', row) && $('.pr-same', row).checked);
+          const seed = inherit ? null : {
+            unit: ($('.pr-unit', row) && $('.pr-unit', row).value) || '',
+            inputType: ($('.pr-type', row) && $('.pr-type', row).value) || 'text',
+          };
+          host.insertAdjacentHTML('beforeend', subParamRowHtml(seed, inherit));
           bindParamRows(row);
+        };
+      });
+      $$('.pr-same', scope).forEach((cb) => {
+        cb.onchange = () => {
+          const row = cb.closest('.param-row');
+          if (!row) return;
+          row.classList.toggle('subs-inherit', cb.checked);
+          if (!cb.checked) {
+            const u = ($('.pr-unit', row) && $('.pr-unit', row).value) || '';
+            const ty = ($('.pr-type', row) && $('.pr-type', row).value) || 'text';
+            $$('.sub-param-row', row).forEach((sr) => {
+              const su = $('.sp-unit', sr);
+              const styp = $('.sp-type', sr);
+              if (su && !String(su.value || '').trim()) su.value = u;
+              if (styp) styp.value = ty;
+            });
+          }
         };
       });
       $$('[data-act="rm-sub"]', scope).forEach((b) => {
