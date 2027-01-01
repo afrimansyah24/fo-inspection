@@ -5,6 +5,36 @@
   const MAX_BYTES = 12 * 1024 * 1024;
   const KIND_LABEL = { PFD: 'PFD', PID: 'P&ID', OTHER: 'Lainnya' };
   const st = { sectionId: '', areaCode: '', q: '', kind: '', files: [], sections: [] };
+  const DF_ID = 'db-files';
+
+  function dfFilterFields() {
+    const secOpts = [{ v: '', l: 'Semua section' }].concat(
+      st.sections.map((s) => ({ v: s.area_id, l: (s.code || s.area_id) + (s.name && s.name !== s.code ? ' — ' + s.name : '') }))
+    );
+    const areaMap = new Map();
+    st.sections.forEach((s) => {
+      zonesOf(s).forEach((z) => {
+        const c = String(z.code || '').toUpperCase();
+        if (!c) return;
+        const lbl = c + (z.name && z.name !== z.code ? ' — ' + z.name : '');
+        areaMap.set(c, lbl);
+      });
+    });
+    const areaOpts = [{ v: '', l: 'Semua area' }].concat(
+      [...areaMap.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([v, l]) => ({ v, l }))
+    );
+    return [
+      { key: 'sectionId', label: 'Section', type: 'select', empty: '', options: secOpts },
+      { key: 'areaCode', label: 'Area plant', type: 'select', empty: '', options: areaOpts },
+      {
+        key: 'kind',
+        label: 'Jenis',
+        type: 'segment',
+        empty: '',
+        options: [{ v: '', l: 'Semua' }, { v: 'PFD', l: 'PFD' }, { v: 'PID', l: 'P&ID' }, { v: 'OTHER', l: 'Lainnya' }],
+      },
+    ];
+  }
 
   function isAdmin() { return App.isAdmin(); }
   function zonesOf(section) {
@@ -12,7 +42,11 @@
     return z.slice().sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
   }
   function curSection() {
-    return st.sections.find((s) => s.area_id === st.sectionId) || st.sections[0] || null;
+    if (!st.sectionId) return null;
+    return st.sections.find((s) => s.area_id === st.sectionId) || null;
+  }
+  function uploadSection() {
+    return curSection() || st.sections[0] || null;
   }
   function fmtSize(n) {
     n = Number(n) || 0;
@@ -26,10 +60,9 @@
     return `<span class="badge ${cls}">${esc(KIND_LABEL[k] || k)}</span>`;
   }
   function visibleFiles() {
-    const sec = curSection();
     const q = st.q.trim().toLowerCase();
     return st.files.filter((f) => {
-      if (sec && f.area_id !== sec.area_id) return false;
+      if (st.sectionId && f.area_id !== st.sectionId) return false;
       if (st.areaCode && String(f.area_code || '').toUpperCase() !== st.areaCode) return false;
       if (st.kind && String(f.kind || '').toUpperCase() !== st.kind) return false;
       if (!q) return true;
@@ -157,13 +190,12 @@
   function uploadPanel(sec) {
     if (!isAdmin() || !sec) return '';
     const zones = zonesOf(sec);
-    if (!st.areaCode && zones[0]) st.areaCode = String(zones[0].code || '').toUpperCase();
     const opts = zones.map((z) => {
       const c = String(z.code || '').toUpperCase();
-      return `<option value="${esc(c)}" ${c === st.areaCode ? 'selected' : ''}>${esc(c)}${z.name && z.name !== z.code ? ' — ' + esc(z.name) : ''}</option>`;
+      return `<option value="${esc(c)}">${esc(c)}${z.name && z.name !== z.code ? ' — ' + esc(z.name) : ''}</option>`;
     }).join('');
     return `<div class="glass card file-upload">
-      <div class="card-title">Unggah ke ${esc(sec.code)}${st.areaCode ? ' / ' + esc(st.areaCode) : ''}</div>
+      <div class="card-title">Unggah ke ${esc(sec.code)}</div>
       <div class="small muted mt-8">PDF atau gambar PFD/P&amp;ID, maksimal 12 MB. FO dan CRO hanya bisa melihat.</div>
       <div class="grid g-2 mt-12">
         <div class="field"><label>Area</label><select class="input" id="df-area">${opts || '<option value="">Tambah area di Kelola Logsheet dulu</option>'}</select></div>
@@ -181,21 +213,9 @@
   }
 
   function pageHtml() {
-    const sec = curSection();
-    const zones = zonesOf(sec);
+    const sec = uploadSection();
     const files = visibleFiles();
     const admin = isAdmin();
-    const secChips = st.sections.map((s) =>
-      `<button type="button" class="chip ${s.area_id === (sec && sec.area_id) ? 'active' : ''}" data-act="sec" data-id="${esc(s.area_id)}">${esc(s.code)}</button>`
-    ).join('');
-    const zoneChips = [`<button type="button" class="chip ${!st.areaCode ? 'active' : ''}" data-act="zone" data-code="">Semua area</button>`]
-      .concat(zones.map((z) => {
-        const c = String(z.code || '').toUpperCase();
-        return `<button type="button" class="chip ${st.areaCode === c ? 'active' : ''}" data-act="zone" data-code="${esc(c)}">${esc(c)}</button>`;
-      })).join('');
-    const kindSeg = ['', 'PFD', 'PID', 'OTHER'].map((k) =>
-      `<button type="button" class="${st.kind === k ? 'active' : ''}" data-act="kind" data-v="${esc(k)}">${k ? KIND_LABEL[k] : 'Semua'}</button>`
-    ).join('');
     const empty = files.length
       ? ''
       : `<div class="empty glass">${admin ? 'Belum ada file di filter ini. Unggah PFD atau P&ID di panel kanan.' : 'Belum ada PFD/P&ID untuk filter ini.'}</div>`;
@@ -209,11 +229,10 @@
       <div class="file-lib ${admin ? 'file-lib-admin' : ''}">
         <div class="file-lib-main">
           <div class="glass card">
-            <div class="flex gap-8 wrap">${secChips || '<span class="muted small">Belum ada section. Admin: isi dulu di Kelola Logsheet.</span>'}</div>
-            <div class="flex gap-8 wrap mt-12">${zoneChips}</div>
-            <div class="filter-row mt-12">
-              <div class="seg" role="group">${kindSeg}</div>
+            <div class="filter-row">
               <input class="input" id="df-q" value="${esc(st.q)}" placeholder="Cari judul atau kode area">
+              <span class="small muted">Filter</span>
+              ${U.filterCompactBtn(DF_ID, st, dfFilterFields())}
             </div>
           </div>
           <div class="file-lib-grid mt-16">${grid}</div>
@@ -227,9 +246,7 @@
     const data = await Api.files.list({});
     st.files = data.files || [];
     st.sections = (data.sections || []).slice().sort((a, b) => String(a.code || '').localeCompare(String(b.code || '')));
-    if (!st.sectionId || !st.sections.some((s) => s.area_id === st.sectionId)) {
-      st.sectionId = st.sections[0] ? st.sections[0].area_id : '';
-    }
+    if (st.sectionId && !st.sections.some((s) => s.area_id === st.sectionId)) st.sectionId = '';
   }
 
   function openEdit(file) {
@@ -254,17 +271,10 @@
   }
 
   function bind() {
-    $$('[data-act="sec"]').forEach((b) => {
-      b.onclick = () => { st.sectionId = b.dataset.id; st.areaCode = ''; App.render(); };
-    });
-    $$('[data-act="zone"]').forEach((b) => {
-      b.onclick = () => { st.areaCode = String(b.dataset.code || '').toUpperCase(); App.render(); };
-    });
-    $$('[data-act="kind"]').forEach((b) => {
-      b.onclick = () => { st.kind = b.dataset.v || ''; App.render(); };
-    });
+    U.registerFilterPanel(DF_ID, st, dfFilterFields(), () => App.render());
+    U.bindFilterButtons(document, DF_ID);
     const q = $('#df-q');
-    if (q) q.onchange = () => { st.q = q.value; App.render(); };
+    if (q) q.oninput = U.debounce(() => { st.q = q.value; App.render(); }, 400);
     $$('[data-act="f-open"]').forEach((b) => { b.onclick = () => openViewer(b.dataset.id); });
     $$('[data-act="f-edit"]').forEach((b) => {
       b.onclick = (ev) => {
@@ -290,7 +300,6 @@
     const input = $('#df-file');
     const fname = $('#df-fname');
     const areaSel = $('#df-area');
-    if (areaSel) areaSel.onchange = () => { st.areaCode = areaSel.value; };
     if (drop && input) {
       drop.ondragover = (ev) => { ev.preventDefault(); drop.classList.add('over'); };
       drop.ondragleave = () => drop.classList.remove('over');
@@ -311,9 +320,9 @@
     const save = $('#df-save');
     if (save) save.onclick = async () => {
       try {
-        const sec = curSection();
-        if (!sec) throw new Error('Pilih section');
-        const area = ($('#df-area') && $('#df-area').value) || st.areaCode;
+        const sec = uploadSection();
+        if (!sec) throw new Error('Belum ada section — isi di Kelola Logsheet');
+        const area = $('#df-area') && $('#df-area').value;
         if (!area) throw new Error('Pilih area');
         const title = ($('#df-title') && $('#df-title').value.trim()) || '';
         if (!title) throw new Error('Judul wajib');
@@ -331,7 +340,6 @@
           data_url: packed.data_url,
         });
         U.toast('File tersimpan', 'ok');
-        st.areaCode = String(area).toUpperCase();
         App.render();
       } catch (e) { U.toast(e.message, 'err'); }
       finally { if (save) { save.disabled = false; save.innerHTML = `${icon('plus')} Unggah file`; } }
