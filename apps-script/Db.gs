@@ -23,12 +23,19 @@ var Db_ = (function () {
     return sh;
   }
   function initSheets(spreadsheet) {
+    var created = [];
+    var existing = [];
     var names = Object.keys(Config_.SHEETS).map(function (k) { return Config_.SHEETS[k]; });
     names.forEach(function (n) {
       // InspectionLog punya header kolom sendiri (lihat InspectionExport_.syncReport)
       if (n === Config_.SHEETS.INSPECTION_LOG) return;
       var sh = spreadsheet.getSheetByName(n);
-      if (!sh) sh = spreadsheet.insertSheet(n);
+      if (!sh) {
+        sh = spreadsheet.insertSheet(n);
+        created.push(n);
+      } else {
+        existing.push(n);
+      }
       if (sh.getLastRow() === 0) {
         sh.getRange(1, 1, 1, 3).setValues([['id', 'json', 'updated_at']]);
         sh.setFrozenRows(1);
@@ -38,6 +45,7 @@ var Db_ = (function () {
       var s1 = spreadsheet.getSheetByName('Sheet1');
       if (s1 && spreadsheet.getSheets().length > 1) spreadsheet.deleteSheet(s1);
     } catch (e) {}
+    return { created: created, existing: existing };
   }
   function listEntities(sheetName) {
     var sh = sheet(sheetName);

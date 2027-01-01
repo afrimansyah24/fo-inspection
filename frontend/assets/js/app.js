@@ -13,7 +13,6 @@
     { route: 'maintenance', label: 'Maintenance', icon: 'wrench', countKey: 'openFindings' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power', countKey: 'shutdown' },
     { route: 'pdf', label: 'Download PDF', icon: 'download' },
-    { route: 'settings', label: 'Pengaturan', icon: 'settings' },
   ];
   App.nav = FO_NAV.slice();
   App.tabs = [
@@ -21,7 +20,7 @@
     { route: 'maintenance', label: 'Maint.', icon: 'wrench' },
     { route: 'start', label: '', icon: 'plus', plus: true },
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
-    { route: 'settings', label: 'Setting', icon: 'settings' },
+    { route: 'files', label: 'File', icon: 'layers' },
   ];
 
   const CRO_NAV = [
@@ -31,13 +30,12 @@
     { route: 'maintenance', label: 'Maintenance', icon: 'wrench', countKey: 'openFindings' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power', countKey: 'shutdown' },
     { route: 'pdf', label: 'Download PDF', icon: 'download' },
-    { route: 'settings', label: 'Pengaturan', icon: 'settings' },
   ];
   const CRO_TABS = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'maintenance', label: 'Maint.', icon: 'wrench' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
-    { route: 'settings', label: 'Setting', icon: 'settings' },
+    { route: 'files', label: 'File', icon: 'layers' },
   ];
   const ADMIN_NAV = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
@@ -48,7 +46,6 @@
     { route: 'maintenance', label: 'Maintenance', icon: 'wrench' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power' },
     { route: 'pdf', label: 'Download PDF', icon: 'download' },
-    { route: 'settings', label: 'Pengaturan', icon: 'settings' },
   ];
   // Admin tidak melakukan inspeksi; hanya lihat maintenance/shutdown + kelola data.
   App.navForRole = (u) => {
@@ -100,7 +97,6 @@
       ${App.navForRole(u).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span>${n.countKey && c[n.countKey] ? `<span class="count ${n.countKey === 'shutdown' ? 'c-purple' : n.countKey === 'drafts' ? 'c-amber' : ''}">${c[n.countKey]}</span>` : ''}</button>`).join('')}
       <div class="nav-spacer"></div>
       ${userBlock(u)}
-      <button type="button" class="btn btn-ghost w-full mt-8" data-act="logout">${icon('logout')} Keluar</button>
       <div class="flex items-center justify-between small muted" style="padding:6px 8px 0"><span>Double Flash Smelter</span><span style="color:var(--done);font-weight:700">● Online</span></div>
     </aside>`;
   }
@@ -122,8 +118,7 @@
     const route = App.state.route;
     const d = $('#drawer'); d.innerHTML = `<div class="brand brand--mark"><img class="brand-logo" src="assets/img/logo-doubleflash-512.png?v=1.5.0" alt="AMMAN"><span>FO Inspection</span></div>
       ${App.navForRole(App.state.user).map((n) => `<button class="nav-item ${route === n.route || (route === 'form' && n.route === 'start') ? 'active' : ''}" data-nav="${n.route}">${icon(n.icon)}<span>${n.label}</span></button>`).join('')}
-      <div class="nav-spacer"></div>${userBlock(App.state.user)}
-      <button class="btn btn-ghost mt-8" data-act="logout">${icon('logout')} Keluar</button>`;
+      <div class="nav-spacer"></div>${userBlock(App.state.user)}`;
     d.classList.add('open'); $('#scrim').classList.add('open');
   }
   function closeDrawer() { const d = $('#drawer'); if (d) d.classList.remove('open'); const s = $('#scrim'); if (s) s.classList.remove('open'); }
@@ -232,13 +227,26 @@
   function isSubRoute(route, sub) {
     return route === 'form' || route === 'ticket' || (route === 'reports' && !!sub) || (route === 'shutdown' && !!sub) || (route === 'foInspection' && !!sub);
   }
+  function headerToolsHtml() {
+    const cur = (window.I18n && I18n.lang) || 'id';
+    const onSet = App.state.route === 'settings' ? ' is-on' : '';
+    return `<div class="header-tools">
+      <div class="seg header-lang" id="hdr-lang" role="group" aria-label="Bahasa / Language">
+        <button type="button" data-lang="id" class="${cur === 'en' ? '' : 'active'}">ID</button>
+        <button type="button" data-lang="en" class="${cur === 'en' ? 'active' : ''}">EN</button>
+      </div>
+      <button type="button" class="btn btn-ghost btn-icon${onSet}" data-nav="settings" aria-label="Pengaturan" title="Pengaturan">${icon('settings', 18)}</button>
+      <button type="button" class="btn btn-ghost btn-icon" data-act="logout" aria-label="Keluar" title="Keluar">${icon('logout', 18)}</button>
+    </div>`;
+  }
   function mobileTopHtml(route, isSub) {
     const u = App.state.user;
     const topName = u.name.split(' ')[0];
     const topMeta = u.crew ? `Grup ${esc(u.crew)}` : esc(U.roleLabel[u.role] || u.role);
-    return `<div class="mobile-top">${isSub
-      ? `<button class="btn btn-ghost btn-icon" data-act="back" aria-label="Kembali">${icon('chevron')}</button><div class="grow min-w-0"><b class="mobile-top-title">${esc(App.state.title || 'AMMAN FO Inspection')}</b></div>`
-      : `<button class="btn btn-ghost btn-icon" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img class="brand-logo" src="assets/img/logo-doubleflash-512.png?v=1.5.0" alt="AMMAN"><div class="grow min-w-0"><b class="mobile-top-title">FO Inspection</b><div class="small muted text-ellipsis">${esc(topName)} · ${topMeta}</div></div>`}</div>`;
+    const lead = isSub
+      ? `<button class="btn btn-ghost btn-icon hdr-back" data-act="back" aria-label="Kembali">${icon('chevron')}</button><div class="hdr-lead grow min-w-0"><b class="mobile-top-title">${esc(App.state.title || 'AMMAN FO Inspection')}</b></div>`
+      : `<button class="btn btn-ghost btn-icon hdr-menu" id="btn-drawer" aria-label="Menu">${icon('menu')}</button><img class="brand-logo hdr-logo" src="assets/img/logo-doubleflash-512.png?v=1.5.0" alt="AMMAN"><div class="hdr-lead grow min-w-0"><b class="mobile-top-title">FO Inspection</b><div class="small muted text-ellipsis">${esc(topName)} · ${topMeta}</div></div>`;
+    return `<div class="app-header mobile-top">${lead}${headerToolsHtml()}</div>`;
   }
   function pageSkeleton() {
     return `<div class="page-skeleton" aria-hidden="true"><div class="sk-line skeleton"></div><div class="sk-block skeleton"></div><div class="sk-line skeleton" style="width:42%;max-width:200px"></div><div class="sk-block skeleton" style="height:88px"></div></div>`;
@@ -255,6 +263,13 @@
     const db = $('#btn-drawer'); if (db) db.onclick = openDrawer;
     const back = main.querySelector('[data-act="back"]');
     if (back) back.onclick = () => (history.length > 1 ? history.back() : App.go('#/dashboard'));
+    $$('#hdr-lang button', main).forEach((b) => {
+      b.onclick = () => {
+        if (window.I18n) I18n.setLang(b.dataset.lang);
+        $$('#hdr-lang button', main).forEach((x) => x.classList.toggle('active', x === b));
+        App.render();
+      };
+    });
     if (!keepScroll) window.scrollTo(0, 0);
   }
   // Route yang datanya sudah tersedia di cache → render langsung tanpa skeleton.

@@ -1026,21 +1026,13 @@
     if (admin) tabs.push(`<button class="${settingsTab === 'users' ? 'active' : ''}" data-st="users">Kelola Akun FO/CRO</button>`, `<button class="${settingsTab === 'wa' ? 'active' : ''}" data-st="wa">WhatsApp</button>`, `<button class="${settingsTab === 'templates' ? 'active' : ''}" data-st="templates">Template Form</button>`);
     let body = '';
     if (settingsTab === 'profile') {
-      const curLang = (window.I18n && I18n.lang) || 'id';
-      body = `<div class="glass card" style="max-width:560px"><div class="card-title">Bahasa / Language</div><div class="small muted mt-8">Pilih bahasa tampilan aplikasi.</div>
-        <div class="seg mt-12" id="set-lang" role="group" aria-label="Bahasa / Language">
-          <button type="button" data-lang="id" class="${curLang === 'en' ? '' : 'active'}">Bahasa Indonesia</button>
-          <button type="button" data-lang="en" class="${curLang === 'en' ? 'active' : ''}">English</button>
-        </div></div>
-      <div class="glass card mt-16" style="max-width:560px"><div class="card-title">Profil Pengguna</div><div class="grid g-2 mt-12"><div><div class="small muted">Nama</div><b>${esc(u.name)}</b></div><div><div class="small muted">ID Badge / Username</div><b class="mono">${esc(u.id_badge)}</b></div><div><div class="small muted">Grup / Crew</div><b>${esc(u.crew || '—')}</b></div><div><div class="small muted">Peran</div><b>${esc(U.roleLabel[u.role] || u.role)}</b></div><div><div class="small muted">Area PIC</div><b>${esc((u.area_pic || []).join(', ') || '—')}</b></div></div>
+      body = `<div class="glass card" style="max-width:560px"><div class="card-title">Profil Pengguna</div><div class="grid g-2 mt-12"><div><div class="small muted">Nama</div><b>${esc(u.name)}</b></div><div><div class="small muted">ID Badge / Username</div><b class="mono">${esc(u.id_badge)}</b></div><div><div class="small muted">Grup / Crew</div><b>${esc(u.crew || '—')}</b></div><div><div class="small muted">Peran</div><b>${esc(U.roleLabel[u.role] || u.role)}</b></div><div><div class="small muted">Area PIC</div><b>${esc((u.area_pic || []).join(', ') || '—')}</b></div></div>
         ${u.must_change_password ? '<div class="demo-hint">Wajib ganti password saat login pertama.</div>' : ''}
         <div class="divider"></div><div class="card-title">Ganti Password</div>
         <div class="field"><label>Password lama</label><input class="input" type="password" id="pw-old"></div>
         <div class="field"><label>Password baru</label><input class="input" type="password" id="pw-new"></div>
         <div class="field"><label>Ulangi password baru</label><input class="input" type="password" id="pw-new2"></div>
-        <button class="btn btn-gold mt-16" id="pw-save">${icon('check')} Simpan Password</button>
-        <div class="divider"></div>
-        <button type="button" class="btn btn-ghost w-full" data-act="logout">${icon('logout')} Keluar dari Akun</button></div>`;
+        <button class="btn btn-gold mt-16" id="pw-save">${icon('check')} Simpan Password</button></div>`;
     } else if (settingsTab === 'wa') {
       const st = await Api.settings.get();
       const s = (st && st.settings) || {};

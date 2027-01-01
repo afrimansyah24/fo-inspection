@@ -24,9 +24,12 @@
 
 ## Setup singkat
 
-1. Upload / `clasp push` semua `.gs` + `appsscript.json`
-2. Run **`setupDatabase`**
-3. Deploy **Web App** (Anyone)
+1. Upload / `clasp push` semua `.gs` + `appsscript.json` (termasuk `Files.gs` bila ada)
+2. Spreadsheet **baru**: Run **`setupDatabase`**. Spreadsheet **lama**: jangan `setupDatabase` — Run **`linkExistingSpreadsheet`** sekali, lalu untuk sheet tambahan (mis. `DatabaseFiles`) Run **`syncExistingSheets`**
+3. Deploy **Web App** → **New version** (bukan hanya save di editor)
 4. Tempel URL `/exec` ke `frontend/assets/js/config.js`
+
+`syncExistingSheets()` hanya menambah tab yang belum ada. Tidak membuat spreadsheet baru dan tidak menghapus data.
+Error `Aksi tidak dikenal: files.list` artinya Web App masih kode lama — `Files.gs` harus ada di project, lalu Deploy New version. Bukan karena sheet belum dibuat.
 
 Folder `forms/` berisi PDF referensi; tidak wajib di-upload ke Apps Script untuk MVP (PDF dihasilkan di browser).
