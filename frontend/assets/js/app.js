@@ -799,11 +799,12 @@
       };
     }
     if (resolved.mode === 'legacy_area') {
-      return { kind: 'Area (legacy)', title: U.areaLabel(resolved.area, ''), sub: 'Seluruh area · template PDF lama' };
+      return { kind: 'Section', title: U.areaLabel(resolved.area, ''), sub: 'Seluruh area di section ini (logsheet admin)' };
     }
     if (resolved.mode === 'area_composite') {
       const nm = (resolved.template && resolved.template.name) || '';
-      return { kind: 'Area', title: U.areaLabel(resolved.area, nm), sub: 'Inspeksi seluruh equipment di area ini' };
+      const n = ((resolved.template && resolved.template.groups) || []).length;
+      return { kind: 'Section', title: U.areaLabel(resolved.area, nm), sub: 'Semua equipment di section ini · ' + n + ' panel' };
     }
     return { kind: 'Lokasi', title: U.areaLabel(resolved.area, ''), sub: resolved.mode || '' };
   }

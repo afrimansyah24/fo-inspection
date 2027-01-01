@@ -188,9 +188,7 @@ var Db_ = (function () {
   function seedLogsheetDefaults() {
     Db_.withDb(function (db) {
       if (typeof Logsheet_ === 'undefined') return;
-      var hasAreas = (db.logsheet_areas || []).length > 0;
       var hasEquip = (db.logsheet_equipment || []).length > 0;
-      if (hasAreas && hasEquip) return;
       Logsheet_.seedDefaults(db, { force_import_legacy: !hasEquip });
     });
   }

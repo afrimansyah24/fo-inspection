@@ -41,7 +41,11 @@ var Logsheet_ = (function () {
   }
 
   function subParamId_(parentId, subId) {
-    return String(parentId) + '__' + String(subId);
+    var p = String(parentId || '');
+    var s = String(subId || '');
+    if (!s) return p;
+    if (s.indexOf(p) === 0) return s;
+    return p + '-' + s;
   }
 
   function normalizedSubParams_(p) {
@@ -136,13 +140,66 @@ var Logsheet_ = (function () {
     };
   }
 
+  function plantAreaSortMap_(areaRec) {
+    var map = {};
+    (areaRec && areaRec.plant_areas || []).forEach(function (z, i) {
+      map[String(z.code || '').toUpperCase()] = (z.sort != null ? Number(z.sort) : i);
+    });
+    return map;
+  }
+
+  function sortEquipment_(areaRec, list) {
+    var zsort = plantAreaSortMap_(areaRec);
+    return (list || []).slice().sort(function (a, b) {
+      var za = zsort[String(a.section_code || '').toUpperCase()];
+      var zb = zsort[String(b.section_code || '').toUpperCase()];
+      if (za === undefined) za = 9999;
+      if (zb === undefined) zb = 9999;
+      if (za !== zb) return za - zb;
+      return (a.sort || 0) - (b.sort || 0) || String(a.name || '').localeCompare(String(b.name || ''));
+    });
+  }
+
+  function syncPlantAreas_(areaRec, equipment) {
+    if (!areaRec) return;
+    var byCode = {};
+    (areaRec.plant_areas || []).forEach(function (z) {
+      var c = String(z.code || '').trim().toUpperCase();
+      if (!c) return;
+      byCode[c] = {
+        code: c,
+        name: z.name || c,
+        sort: z.sort != null ? Number(z.sort) : Object.keys(byCode).length,
+        active: z.active !== false,
+      };
+    });
+    (equipment || []).forEach(function (e) {
+      if (e.area_id !== areaRec.area_id) return;
+      var c = String(e.section_code || '').trim().toUpperCase();
+      if (!c) c = 'UMUM';
+      e.section_code = c;
+      if (!byCode[c]) {
+        byCode[c] = { code: c, name: c, sort: Object.keys(byCode).length, active: true };
+      }
+    });
+    areaRec.plant_areas = Object.keys(byCode).map(function (k) { return byCode[k]; });
+    areaRec.plant_areas.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || String(a.code).localeCompare(String(b.code)); });
+    areaRec.plant_areas.forEach(function (z, i) { z.sort = i; });
+  }
+
+  function sectionCode_(db, areaRec) {
+    return legacyAreaCode(db, areaRec) || String(areaRec && areaRec.code || '').toUpperCase();
+  }
+
   function equipTemplate_(db, areaRec, eq) {
     var params = (eq.parameters || []).slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
     var rows = params.map(paramRowFromLogsheet_);
-    var sec = eq.section_code || '1';
+    var sec = String(eq.section_code || 'UMUM').toUpperCase();
+    var zone = (areaRec.plant_areas || []).find(function (z) { return String(z.code).toUpperCase() === sec; });
+    var title = (zone && zone.name) ? (zone.name + ' · ' + (eq.name || '')) : (eq.name || sec);
     return {
       mode: 'equipment',
-      area: legacyAreaCode(db, areaRec) || String(areaRec.code || '').toUpperCase(),
+      area: sectionCode_(db, areaRec),
       area_id: areaRec.area_id,
       equipment_id: eq.equipment_id,
       equipment_name: eq.name,
@@ -151,11 +208,11 @@ var Logsheet_ = (function () {
         name: areaRec.name,
         pdf: null,
         pages: [{ n: 1, w: 595.32, h: 841.92 }],
-        sections: [{ no: sec, code: eq.section_code || '', title: eq.name, page: 1, y: 800 }],
+        sections: [{ no: sec, code: sec, title: title, page: 1, y: 800 }],
         groups: [{
           id: eq.equipment_id,
           section: sec,
-          sectionCode: eq.section_code || '',
+          sectionCode: sec,
           no: '',
           equipment: eq.name,
           page: 1,
@@ -165,50 +222,73 @@ var Logsheet_ = (function () {
     };
   }
 
+  function templateForSection(db, areaId) {
+    var area = (db.logsheet_areas || []).find(function (a) { return a.area_id === areaId && a.active !== false; });
+    if (!area) return null;
+    syncPlantAreas_(area, db.logsheet_equipment || []);
+    var equip = sortEquipment_(area, (db.logsheet_equipment || []).filter(function (e) {
+      return e.area_id === area.area_id && e.active !== false;
+    }));
+    if (!equip.length) return {
+      mode: 'area_composite',
+      area: sectionCode_(db, area),
+      area_id: area.area_id,
+      equipment_id: null,
+      equipment_name: null,
+      template: {
+        area: area.code,
+        name: area.name,
+        pdf: null,
+        pages: [{ n: 1, w: 595.32, h: 841.92 }],
+        sections: [],
+        groups: [],
+      },
+    };
+    var groups = [];
+    var sections = [];
+    var seenSec = {};
+    (area.plant_areas || []).forEach(function (z, i) {
+      if (z.active === false) return;
+      var code = String(z.code || '').toUpperCase();
+      seenSec[code] = 1;
+      sections.push({ no: code, code: code, title: z.name || code, page: 1, y: 800 - i });
+    });
+    equip.forEach(function (eq) {
+      var t = equipTemplate_(db, area, eq);
+      groups = groups.concat(t.template.groups);
+      var sec = String(eq.section_code || 'UMUM').toUpperCase();
+      if (!seenSec[sec]) {
+        seenSec[sec] = 1;
+        sections.push({ no: sec, code: sec, title: sec, page: 1, y: 700 });
+      }
+    });
+    return {
+      mode: 'area_composite',
+      area: sectionCode_(db, area),
+      area_id: area.area_id,
+      equipment_id: null,
+      equipment_name: null,
+      template: {
+        area: area.code,
+        name: area.name,
+        pdf: null,
+        pages: [{ n: 1, w: 595.32, h: 841.92 }],
+        sections: sections,
+        groups: groups,
+      },
+    };
+  }
+
   function resolve(db, qrRaw) {
     var parsed = parseQr(qrRaw);
     if (parsed.kind === 'area') {
       var area = (db.logsheet_areas || []).find(function (a) { return a.area_id === parsed.id && a.active !== false; });
-      if (!area) throw new Error('Area logsheet tidak ditemukan');
-      var leg = legacyAreaCode(db, area);
-      if (leg) {
-        return {
-          mode: 'legacy_area',
-          area: leg,
-          area_id: area.area_id,
-          equipment_id: null,
-          equipment_name: null,
-          legacy_key: leg,
-          template: null,
-        };
+      if (!area) throw new Error('Section logsheet tidak ditemukan');
+      var composite = templateForSection(db, area.area_id);
+      if (!composite || !composite.template || !composite.template.groups.length) {
+        throw new Error('Belum ada equipment di section ini. Hubungi admin.');
       }
-      var equip = (db.logsheet_equipment || []).filter(function (e) {
-        return e.area_id === area.area_id && e.active !== false;
-      });
-      if (!equip.length) throw new Error('Belum ada equipment di area ini. Hubungi admin.');
-      var groups = [];
-      equip.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
-      var sections = [];
-      equip.forEach(function (eq, i) {
-        var t = equipTemplate_(db, area, eq);
-        groups = groups.concat(t.template.groups);
-        sections.push(t.template.sections[0]);
-      });
-      return {
-        mode: 'area_composite',
-        area: String(area.code || '').toUpperCase(),
-        area_id: area.area_id,
-        equipment_id: null,
-        equipment_name: null,
-        template: {
-          area: area.code,
-          name: area.name,
-          pdf: null,
-          pages: [{ n: 1, w: 595.32, h: 841.92 }],
-          sections: sections,
-          groups: groups,
-        },
-      };
+      return composite;
     }
     if (parsed.kind === 'eq') {
       var eq = (db.logsheet_equipment || []).find(function (e) { return e.equipment_id === parsed.id && e.active !== false; });
@@ -374,7 +454,43 @@ var Logsheet_ = (function () {
       }, d));
     });
     if (forceImport) importLegacyEquipment(db);
-    return { areas: (db.logsheet_areas || []).length, equipment: (db.logsheet_equipment || []).length };
+    var enriched = enrichEquipmentFromSeed_(db);
+    (db.logsheet_areas || []).forEach(function (a) { syncPlantAreas_(a, db.logsheet_equipment || []); });
+    return { areas: (db.logsheet_areas || []).length, equipment: (db.logsheet_equipment || []).length, enriched: enriched };
+  }
+
+  /** Isi sub-parameter dari seed PDF bila equipment lama masih 1 baris (tanpa menimpa yang sudah diisi admin). */
+  function enrichEquipmentFromSeed_(db) {
+    if (typeof LogsheetSeedData_ === 'undefined') return 0;
+    var n = 0;
+    Object.keys(LogsheetSeedData_).forEach(function (legacy) {
+      var area = (db.logsheet_areas || []).find(function (a) {
+        return a.legacy_key === legacy || String(a.code || '').toUpperCase() === legacy;
+      });
+      if (!area) return;
+      var defs = LogsheetSeedData_[legacy] || [];
+      (db.logsheet_equipment || []).forEach(function (eq) {
+        if (eq.area_id !== area.area_id) return;
+        var def = defs.find(function (d) {
+          return String(d.name || '').trim() === String(eq.name || '').trim();
+        });
+        if (!def) return;
+        if (!eq.section_code && def.section_code) eq.section_code = def.section_code;
+        (eq.parameters || []).forEach(function (p) {
+          var sp = (def.parameters || []).find(function (x) { return String(x.param_id) === String(p.param_id); });
+          if (!sp) return;
+          var have = normalizedSubParams_(p);
+          var want = normalizedSubParams_(sp);
+          if (!have.length && want.length) {
+            p.sub_parameters = JSON.parse(JSON.stringify(sp.sub_parameters));
+            if (sp.inputType) p.inputType = sp.inputType;
+            if (sp.options && sp.options.length) p.options = sp.options.slice();
+            n++;
+          }
+        });
+      });
+    });
+    return n;
   }
 
 
@@ -419,7 +535,7 @@ var Logsheet_ = (function () {
       var eqs = (db.logsheet_equipment || []).filter(function (e) {
         return e.active !== false && e.area_id === areaRec.area_id;
       });
-      eqs.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || String(a.name || '').localeCompare(String(b.name || '')); });
+      eqs = sortEquipment_(areaRec, eqs);
       eqs.forEach(function (eq) {
         var params = (eq.parameters || []).slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
         params.forEach(function (p) {
@@ -433,7 +549,9 @@ var Logsheet_ = (function () {
     if (typeof LogsheetSeedData_ !== 'undefined' && LogsheetSeedData_[area]) {
       (LogsheetSeedData_[area] || []).forEach(function (eq) {
         (eq.parameters || []).forEach(function (p) {
-          push(p.param_id, p.item, p.unit, formInputType(p), eq.section_code || '', eq.name || '');
+          parameterLeaves_(p, eq).forEach(function (leaf) {
+            push(leaf.id, leaf.item, leaf.unit, leaf.inputType, leaf.section || eq.section_code || '', leaf.equipment || eq.name || '');
+          });
         });
       });
     }
@@ -450,6 +568,10 @@ var Logsheet_ = (function () {
     seedDefaults: seedDefaults,
     legacyAreaCode: legacyAreaCode,
     templateForEquipment: templateForEquipment,
+    templateForSection: templateForSection,
+    syncPlantAreas: syncPlantAreas_,
+    sortEquipment: sortEquipment_,
+    enrichEquipmentFromSeed: enrichEquipmentFromSeed_,
     manualCatalog: manualCatalog,
     plantForSection: plantForSection,
   };

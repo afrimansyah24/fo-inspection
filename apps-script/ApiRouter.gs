@@ -291,8 +291,13 @@ var ApiRouter_ = (function () {
   };
 
   handlers['logsheet.areas.list'] = function (db) {
+    (db.logsheet_areas || []).forEach(function (a) {
+      if (typeof Logsheet_ !== 'undefined' && Logsheet_.syncPlantAreas) {
+        Logsheet_.syncPlantAreas(a, db.logsheet_equipment || []);
+      }
+    });
     var list = (db.logsheet_areas || []).slice().sort(function (a, b) {
-      return String(a.code || '').localeCompare(String(b.code || ''));
+      return (a.sort || 0) - (b.sort || 0) || String(a.code || '').localeCompare(String(b.code || ''));
     });
     return { areas: list };
   };
@@ -305,6 +310,7 @@ var ApiRouter_ = (function () {
     var rec = {
       area_id: areaId, code: code, name: String(p.name || code).trim(),
       legacy_key: p.legacy_key || '', active: p.active !== false,
+      plant_areas: p.plant_areas || [], sort: Number(p.sort) || (db.logsheet_areas || []).length,
       qr_token: Logsheet_.areaToken(areaId), created_at: nowIso(),
     };
     db.logsheet_areas = db.logsheet_areas || [];
@@ -320,7 +326,20 @@ var ApiRouter_ = (function () {
     if (p.code !== undefined) a.code = String(p.code).trim().toUpperCase();
     if (p.legacy_key !== undefined) a.legacy_key = p.legacy_key || '';
     if (p.active !== undefined) a.active = !!p.active;
+    if (p.sort !== undefined) a.sort = Number(p.sort) || 0;
+    if (p.plant_areas) {
+      if (!Array.isArray(p.plant_areas)) throw new Error('Format area (MD01/PS01) tidak valid');
+      a.plant_areas = p.plant_areas.map(function (z, i) {
+        return {
+          code: String(z.code || '').trim().toUpperCase(),
+          name: String(z.name || z.code || '').trim(),
+          sort: z.sort != null ? Number(z.sort) : i,
+          active: z.active !== false,
+        };
+      }).filter(function (z) { return z.code; });
+    }
     a.updated_at = nowIso();
+    if (typeof Logsheet_ !== 'undefined' && Logsheet_.syncPlantAreas) Logsheet_.syncPlantAreas(a, db.logsheet_equipment || []);
     Db_.audit('logsheet.areas.update', cur.name, 'logsheet_area', a.area_id, '');
     return { area: a };
   };
@@ -328,7 +347,9 @@ var ApiRouter_ = (function () {
     p = p || {};
     var list = (db.logsheet_equipment || []).slice();
     if (p.area_id) list = list.filter(function (e) { return e.area_id === p.area_id; });
-    list.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
+    var ar = p.area_id ? (db.logsheet_areas || []).find(function (a) { return a.area_id === p.area_id; }) : null;
+    if (ar && typeof Logsheet_ !== 'undefined' && Logsheet_.sortEquipment) list = Logsheet_.sortEquipment(ar, list);
+    else list.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
     return { equipment: list };
   };
   handlers['logsheet.equipment.get'] = function (db, u, p) {
@@ -351,8 +372,10 @@ var ApiRouter_ = (function () {
       qr_token: '', created_at: nowIso(),
     };
     rec.qr_token = Logsheet_.eqToken(eqId);
+    rec.section_code = String(rec.section_code || 'UMUM').trim().toUpperCase();
     db.logsheet_equipment = db.logsheet_equipment || [];
     db.logsheet_equipment.push(rec);
+    if (typeof Logsheet_ !== 'undefined' && Logsheet_.syncPlantAreas) Logsheet_.syncPlantAreas(ar, db.logsheet_equipment);
     Db_.audit('logsheet.equipment.create', cur.name, 'logsheet_eq', eqId, rec.name);
     return { equipment: rec };
   };
@@ -361,7 +384,7 @@ var ApiRouter_ = (function () {
     var eq = (db.logsheet_equipment || []).find(function (e) { return e.equipment_id === p.equipment_id; });
     if (!eq) throw new Error('Equipment tidak ditemukan');
     if (p.name !== undefined) eq.name = String(p.name).trim();
-    if (p.section_code !== undefined) eq.section_code = String(p.section_code).trim();
+    if (p.section_code !== undefined) eq.section_code = String(p.section_code).trim().toUpperCase();
     if (p.sort !== undefined) eq.sort = Number(p.sort) || 0;
     if (p.active !== undefined) eq.active = !!p.active;
     if (p.parameters) {
@@ -370,8 +393,29 @@ var ApiRouter_ = (function () {
       eq.parameters_customized = true;
     }
     eq.updated_at = nowIso();
+    var arUp = (db.logsheet_areas || []).find(function (a) { return a.area_id === eq.area_id; });
+    if (arUp && typeof Logsheet_ !== 'undefined' && Logsheet_.syncPlantAreas) Logsheet_.syncPlantAreas(arUp, db.logsheet_equipment || []);
     Db_.audit('logsheet.equipment.update', cur.name, 'logsheet_eq', eq.equipment_id, '');
     return { equipment: eq };
+  };
+  handlers['logsheet.equipment.reorder'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    var items = p.items || p.equipment || [];
+    if (!Array.isArray(items) || !items.length) throw new Error('Daftar urutan equipment kosong');
+    var byId = {};
+    (db.logsheet_equipment || []).forEach(function (e) { byId[e.equipment_id] = e; });
+    items.forEach(function (it, i) {
+      var eq = byId[it.equipment_id];
+      if (!eq) return;
+      if (it.sort !== undefined) eq.sort = Number(it.sort);
+      else eq.sort = i;
+      if (it.section_code !== undefined) eq.section_code = String(it.section_code || '').trim().toUpperCase();
+      eq.updated_at = nowIso();
+    });
+    var ar = p.area_id ? (db.logsheet_areas || []).find(function (a) { return a.area_id === p.area_id; }) : null;
+    if (ar && typeof Logsheet_ !== 'undefined' && Logsheet_.syncPlantAreas) Logsheet_.syncPlantAreas(ar, db.logsheet_equipment || []);
+    Db_.audit('logsheet.equipment.reorder', cur.name, 'logsheet_eq', p.area_id || '', String(items.length));
+    return { ok: true };
   };
   handlers['logsheet.resolve'] = function (db, u, p) {
     return Logsheet_.resolve(db, p.qr_token || p.token || '');
@@ -382,7 +426,7 @@ var ApiRouter_ = (function () {
   handlers['logsheet.seed'] = function (db, cur) {
     Auth_.needRole(cur, 'ADMIN');
     var stats = Logsheet_.seedDefaults(db, { force_import_legacy: false });
-    return Object.assign({ ok: true }, stats || { areas: (db.logsheet_areas || []).length });
+    return Object.assign({ ok: true }, stats || { areas: (db.logsheet_areas || []).length, enriched: 0 });
   };
   handlers['users.create'] = function (db, u, p) {
     Auth_.needRole(u, 'ADMIN');
@@ -514,16 +558,18 @@ var ApiRouter_ = (function () {
     };
   };
   function freshTemplateSnapshot_(db, r) {
-    if (!r || r.status === 'SUBMITTED' || !r.equipment_id || typeof Logsheet_ === 'undefined') return null;
-    var fresh = Logsheet_.templateForEquipment(db, r.equipment_id);
+    if (!r || r.status === 'SUBMITTED' || typeof Logsheet_ === 'undefined') return null;
+    var fresh = null;
+    if (r.equipment_id) fresh = Logsheet_.templateForEquipment(db, r.equipment_id);
+    else if (r.logsheet_area_id && Logsheet_.templateForSection) fresh = Logsheet_.templateForSection(db, r.logsheet_area_id);
     if (!fresh || !fresh.template) return null;
     return {
       area: fresh.area,
       area_id: fresh.area_id,
-      equipment_id: fresh.equipment_id,
-      equipment_name: fresh.equipment_name,
+      equipment_id: fresh.equipment_id || null,
+      equipment_name: fresh.equipment_name || null,
       template: fresh.template,
-      mode: fresh.mode || 'equipment',
+      mode: fresh.mode || (r.equipment_id ? 'equipment' : 'area_composite'),
     };
   }
   handlers['reports.get'] = function (db, u, p) {
@@ -575,7 +621,9 @@ var ApiRouter_ = (function () {
       } else if (resolved.mode === 'legacy_area') {
         areaCode = String(resolved.area || areaCode || '').toUpperCase();
         logsheetAreaId = resolved.area_id || logsheetAreaId;
-        tplSnap = null;
+        tplSnap = (Logsheet_.templateForSection && logsheetAreaId)
+          ? Logsheet_.templateForSection(db, logsheetAreaId)
+          : null;
         p.legacy_scan = true;
       } else if (resolved.template) {
         areaCode = String(resolved.area || areaCode || '').toUpperCase();
@@ -596,8 +644,10 @@ var ApiRouter_ = (function () {
       eqName = tplSnap.equipment_name || '';
       logsheetAreaId = tplSnap.area_id || logsheetAreaId;
     } else if (p.legacy_scan && areaCode) {
-      tplSnap = null;
       if (p.logsheet_area_id) logsheetAreaId = p.logsheet_area_id;
+      if (!tplSnap && logsheetAreaId && Logsheet_.templateForSection) {
+        tplSnap = Logsheet_.templateForSection(db, logsheetAreaId);
+      }
     } else if (cur.role === 'FO') {
       throw new Error('Pindai barcode area atau equipment sebelum memulai inspeksi');
     }

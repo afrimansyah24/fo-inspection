@@ -8,6 +8,31 @@ var ShiftWorkbookExport_ = (function () {
     FCF: 'FCF FO Inspection',
     GH: 'Gas Handling Inspection',
   };
+
+  function sheetNameForSection_(code) {
+    var c = String(code || '').toUpperCase();
+    if (AREA_SHEET[c]) return AREA_SHEET[c];
+    return c + ' FO Inspection';
+  }
+
+  function workbookSectionCodes_(db) {
+    var seen = {};
+    var out = [];
+    function add(code) {
+      var c = String(code || '').toUpperCase();
+      if (!c || seen[c]) return;
+      seen[c] = 1;
+      out.push(c);
+    }
+    add('FSF'); add('FCF'); add('GH');
+    (db && db.logsheet_areas || []).forEach(function (a) {
+      if (a.active === false) return;
+      var c = (typeof Logsheet_ !== 'undefined' && Logsheet_.legacyAreaCode)
+        ? (Logsheet_.legacyAreaCode(db, a) || a.code) : (a.legacy_key || a.code);
+      add(c);
+    });
+    return out;
+  }
   var FILTER_SHEET = 'Filter Laporan';
   var STORE_SHEET = 'WB_Store';
   var MAP_SHEET = 'WB_Map';
@@ -80,7 +105,7 @@ var ShiftWorkbookExport_ = (function () {
   }
 
   function ensureAreaSheet_(spreadsheet, area) {
-    var name = AREA_SHEET[area];
+    var name = sheetNameForSection_(area);
     if (!name) return null;
     var sh = spreadsheet.getSheetByName(name);
     if (!sh) {
@@ -196,7 +221,8 @@ var ShiftWorkbookExport_ = (function () {
     ensureStoreSheet_(spreadsheet);
     var mapSh = ensureMapSheet_(spreadsheet);
     seedMapFromEmbeds_(mapSh);
-    ['FSF', 'FCF', 'GH'].forEach(function (a) { ensureAreaSheet_(spreadsheet, a); });
+    workbookSectionCodes_(typeof Db_ !== 'undefined' ? (function () { try { return Db_.loadDb(); } catch (e) { return null; } })() : null)
+      .forEach(function (a) { ensureAreaSheet_(spreadsheet, a); });
   }
 
   function mapRows_(mapSh, area) {
@@ -360,7 +386,8 @@ var ShiftWorkbookExport_ = (function () {
     });
     if (ar) {
       var eqs = (db.logsheet_equipment || []).filter(function (e) { return e.area_id === ar.area_id && e.active !== false; });
-      eqs.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || String(a.name || '').localeCompare(String(b.name || '')); });
+      if (typeof Logsheet_ !== 'undefined' && Logsheet_.sortEquipment) eqs = Logsheet_.sortEquipment(ar, eqs);
+      else eqs.sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || String(a.name || '').localeCompare(String(b.name || '')); });
       eqs.forEach(function (eq) {
         var params = (eq.parameters || []).slice().sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
         params.forEach(function (p) {
@@ -375,7 +402,11 @@ var ShiftWorkbookExport_ = (function () {
     if (!out.length && typeof LogsheetSeedData_ !== 'undefined' && LogsheetSeedData_[legacy]) {
       (LogsheetSeedData_[legacy] || []).forEach(function (eq) {
         (eq.parameters || []).forEach(function (p) {
-          if (p && p.param_id) out.push({ id: String(p.param_id), item: p.item || p.param_id, unit: p.unit || '', equipment: eq.name || '' });
+          var leaves = (typeof Logsheet_ !== 'undefined' && Logsheet_.parameterLeaves)
+            ? Logsheet_.parameterLeaves(p, eq) : [{ id: String(p.param_id), item: p.item, unit: p.unit || '', equipment: eq.name || '' }];
+          leaves.forEach(function (leaf) {
+            if (leaf && leaf.id) out.push({ id: String(leaf.id), item: leaf.item || leaf.id, unit: leaf.unit || '', equipment: leaf.equipment || eq.name || '' });
+          });
         });
       });
     }
@@ -460,7 +491,9 @@ var ShiftWorkbookExport_ = (function () {
     var eqs = db.logsheet_equipment || [];
     var nextRow = Math.max(sh.getLastRow(), 8) + 1;
     areaRecs.forEach(function (ar) {
-      eqs.filter(function (e) { return e.area_id === ar.area_id && e.active !== false; }).forEach(function (eq) {
+      var eqList = eqs.filter(function (e) { return e.area_id === ar.area_id && e.active !== false; });
+      if (typeof Logsheet_ !== 'undefined' && Logsheet_.sortEquipment) eqList = Logsheet_.sortEquipment(ar, eqList);
+      eqList.forEach(function (eq) {
         var params = eq.parameters || [];
         params.forEach(function (p) {
           var leaves = (typeof Logsheet_ !== 'undefined' && Logsheet_.parameterLeaves)
@@ -506,9 +539,9 @@ var ShiftWorkbookExport_ = (function () {
     var mapSh = ensureMapSheet_(spreadsheet);
     if (db) ensureStoreForShift_(storeSh, db, date, shift);
 
-    ['FSF', 'FCF', 'GH'].forEach(function (area) {
-      var name = AREA_SHEET[area];
-      var sh = spreadsheet.getSheetByName(name);
+    workbookSectionCodes_(db).forEach(function (area) {
+      var name = sheetNameForSection_(area);
+      var sh = spreadsheet.getSheetByName(name) || ensureAreaSheet_(spreadsheet, area);
       if (!sh) return;
       var wasPlaceholder = isPlaceholderSheet_(sh);
       migratePlaceholderHeader_(sh);
@@ -581,9 +614,9 @@ var ShiftWorkbookExport_ = (function () {
     var mapSh = ensureMapSheet_(ss_());
     seedMapFromEmbeds_(mapSh);
     var out = { date: String(date), shift: shift, areas: {} };
-    ['FSF', 'FCF', 'GH'].forEach(function (area) {
+    workbookSectionCodes_(db).forEach(function (area) {
       out.areas[area] = {
-        sheet: AREA_SHEET[area],
+        sheet: sheetNameForSection_(area),
         map: mapRows_(mapSh, area),
         values: mergeStoreForShift_(storeSh, date, shift, area),
       };

@@ -70,6 +70,11 @@
       bustCache('reports.slotInfo');
       bustCache('logsheet.manualOptions');
     }
+    if (/^logsheet\./.test(action) && !/\.(list|get|resolve|manualOptions)$/.test(action)) {
+      bustCache('logsheet.areas.list');
+      bustCache('logsheet.manualOptions');
+      bustCache('dashboard.summary');
+    }
   }
   // Ambil data baru dari server; request identik yang sedang berjalan digabung (dedup).
   function fetchFresh(action, payload, key) {
@@ -204,6 +209,7 @@
       equipmentGet: (id) => call('logsheet.equipment.get', { equipment_id: id }),
       equipmentCreate: (p) => call('logsheet.equipment.create', p),
       equipmentUpdate: (p) => call('logsheet.equipment.update', p),
+      equipmentReorder: (p) => call('logsheet.equipment.reorder', p),
       resolve: (qr) => call('logsheet.resolve', { qr_token: qr }),
       manualOptions: () => call('logsheet.manualOptions', {}),
       seed: () => call('logsheet.seed', {}),
