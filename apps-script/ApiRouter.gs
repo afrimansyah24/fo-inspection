@@ -343,6 +343,39 @@ var ApiRouter_ = (function () {
     Db_.audit('logsheet.areas.update', cur.name, 'logsheet_area', a.area_id, '');
     return { area: a };
   };
+  handlers['logsheet.areas.delete'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    if (!p.area_id) throw new Error('area_id wajib');
+    var a = (db.logsheet_areas || []).find(function (x) { return x.area_id === p.area_id; });
+    if (!a) throw new Error('Section tidak ditemukan');
+    var eqRemove = (db.logsheet_equipment || []).filter(function (e) { return e.area_id === p.area_id; });
+    eqRemove.forEach(function (e) { Db_.deleteEntity(Config_.SHEETS.LOGSHEET_EQUIPMENT, e.equipment_id); });
+    db.logsheet_equipment = (db.logsheet_equipment || []).filter(function (e) { return e.area_id !== p.area_id; });
+    db.logsheet_areas = (db.logsheet_areas || []).filter(function (x) { return x.area_id !== p.area_id; });
+    Db_.deleteEntity(Config_.SHEETS.LOGSHEET_AREAS, p.area_id);
+    Db_.audit('logsheet.areas.delete', cur.name, 'logsheet_area', p.area_id, a.code || '');
+    return { ok: true, equipment_removed: eqRemove.length };
+  };
+  handlers['logsheet.plantAreas.delete'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    if (!p.area_id) throw new Error('area_id wajib');
+    var a = (db.logsheet_areas || []).find(function (x) { return x.area_id === p.area_id; });
+    if (!a) throw new Error('Section tidak ditemukan');
+    var code = String(p.code || '').trim().toUpperCase();
+    if (!code) throw new Error('Kode area wajib');
+    var eqRemove = (db.logsheet_equipment || []).filter(function (e) {
+      return e.area_id === p.area_id && String(e.section_code || '').toUpperCase() === code;
+    });
+    eqRemove.forEach(function (e) { Db_.deleteEntity(Config_.SHEETS.LOGSHEET_EQUIPMENT, e.equipment_id); });
+    db.logsheet_equipment = (db.logsheet_equipment || []).filter(function (e) {
+      return !(e.area_id === p.area_id && String(e.section_code || '').toUpperCase() === code);
+    });
+    a.plant_areas = (a.plant_areas || []).filter(function (z) { return String(z.code || '').toUpperCase() !== code; });
+    a.updated_at = nowIso();
+    if (typeof Logsheet_ !== 'undefined' && Logsheet_.syncPlantAreas) Logsheet_.syncPlantAreas(a, db.logsheet_equipment || []);
+    Db_.audit('logsheet.plantAreas.delete', cur.name, 'logsheet_area', a.area_id, code);
+    return { ok: true, equipment_removed: eqRemove.length, area: a };
+  };
   handlers['logsheet.equipment.list'] = function (db, u, p) {
     p = p || {};
     var list = (db.logsheet_equipment || []).slice();
@@ -397,6 +430,18 @@ var ApiRouter_ = (function () {
     if (arUp && typeof Logsheet_ !== 'undefined' && Logsheet_.syncPlantAreas) Logsheet_.syncPlantAreas(arUp, db.logsheet_equipment || []);
     Db_.audit('logsheet.equipment.update', cur.name, 'logsheet_eq', eq.equipment_id, '');
     return { equipment: eq };
+  };
+  handlers['logsheet.equipment.delete'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    if (!p.equipment_id) throw new Error('equipment_id wajib');
+    var eq = (db.logsheet_equipment || []).find(function (e) { return e.equipment_id === p.equipment_id; });
+    if (!eq) throw new Error('Equipment tidak ditemukan');
+    db.logsheet_equipment = (db.logsheet_equipment || []).filter(function (e) { return e.equipment_id !== p.equipment_id; });
+    Db_.deleteEntity(Config_.SHEETS.LOGSHEET_EQUIPMENT, p.equipment_id);
+    var arDel = (db.logsheet_areas || []).find(function (a) { return a.area_id === eq.area_id; });
+    if (arDel && typeof Logsheet_ !== 'undefined' && Logsheet_.syncPlantAreas) Logsheet_.syncPlantAreas(arDel, db.logsheet_equipment || []);
+    Db_.audit('logsheet.equipment.delete', cur.name, 'logsheet_eq', p.equipment_id, eq.name || '');
+    return { ok: true };
   };
   handlers['logsheet.equipment.reorder'] = function (db, cur, p) {
     Auth_.needRole(cur, 'ADMIN');

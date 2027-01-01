@@ -90,7 +90,8 @@
       <div class="field"><label>Legacy key (FSF, FCF, GH — opsional, untuk spreadsheet resmi)</label><input class="input mono" id="la-leg" value="${esc(section.legacy_key || '')}" placeholder="kosongkan untuk section baru"></div>
       <div class="field"><label><input type="checkbox" id="la-active" ${section.active !== false ? 'checked' : ''} style="accent-color:var(--gold-deep)"> Section aktif</label></div>
       ${!isNew && section.qr_token ? qrBox(section.qr_token, 'QR Section') : ''}
-      <button class="btn btn-gold btn-block mt-16" id="la-save">${icon('check')} Simpan</button>`);
+      <button class="btn btn-gold btn-block mt-16" id="la-save">${icon('check')} Simpan</button>
+      ${!isNew ? `<button type="button" class="btn btn-danger btn-block mt-8" id="la-del">${icon('trash')} Hapus section</button>` : ''}`);
     mountQrCodes(root);
     $$('[data-act="copy-token"]', root).forEach((b) => { b.onclick = () => copyToken(b.dataset.token); });
     $('#la-save', root).onclick = async () => {
@@ -112,6 +113,19 @@
         App.render();
       } catch (e) { U.toast(e.message, 'err'); }
     };
+    const delA = $('#la-del', root);
+    if (delA) delA.onclick = async () => {
+      try {
+        const n = st.equipment.filter((e) => e.area_id === section.area_id).length;
+        const msg = `Hapus section ${section.code}? Semua equipment (${n}) di section ini ikut terhapus permanen.`;
+        if (!confirm(msg)) return;
+        await Api.logsheet.areasDelete(section.area_id);
+        root.innerHTML = '';
+        if (st.areaId === section.area_id) st.areaId = '';
+        U.toast('Section dihapus', 'ok');
+        App.render();
+      } catch (e) { U.toast(e.message, 'err'); }
+    };
   }
 
   function openPlantAreaForm(section, zone) {
@@ -122,7 +136,8 @@
       <div class="small muted mb-8">Area di dalam section ${esc(section.code)} — contoh MD01, PS01, TC01. Bisa ditambah selain yang sudah ada.</div>
       <div class="field"><label>Kode area</label><input class="input mono" id="z-code" value="${esc(zone.code)}" placeholder="MD01" ${isNew ? '' : 'disabled'}></div>
       <div class="field"><label>Nama tampilan</label><input class="input" id="z-name" value="${esc(zone.name || zone.code)}" placeholder="MD01"></div>
-      <button class="btn btn-gold btn-block mt-16" id="z-save">${icon('check')} Simpan</button>`);
+      <button class="btn btn-gold btn-block mt-16" id="z-save">${icon('check')} Simpan</button>
+      ${!isNew ? `<button type="button" class="btn btn-danger btn-block mt-8" id="z-del">${icon('trash')} Hapus area</button>` : ''}`);
     $('#z-save', root).onclick = async () => {
       try {
         const code = $('#z-code', root).value.trim().toUpperCase();
@@ -139,6 +154,19 @@
         await Api.logsheet.areasUpdate({ area_id: section.area_id, plant_areas: zones });
         root.innerHTML = '';
         U.toast('Area disimpan', 'ok');
+        App.render();
+      } catch (e) { U.toast(e.message, 'err'); }
+    };
+    const delZ = $('#z-del', root);
+    if (delZ) delZ.onclick = async () => {
+      try {
+        const code = String(zone.code).toUpperCase();
+        const n = st.equipment.filter((e) => String(e.section_code || '').toUpperCase() === code).length;
+        const msg = `Hapus area ${code}? ${n} equipment di area ini ikut terhapus permanen.`;
+        if (!confirm(msg)) return;
+        await Api.logsheet.plantAreasDelete(section.area_id, code);
+        root.innerHTML = '';
+        U.toast('Area dihapus', 'ok');
         App.render();
       } catch (e) { U.toast(e.message, 'err'); }
     };
@@ -269,7 +297,8 @@
       <div class="card-head"><div class="card-title">Parameter inspeksi</div><button type="button" class="btn btn-soft btn-sm" id="le-add-param">${icon('plus')} Parameter</button></div>
       <div id="le-params" class="flex flex-col gap-8 mt-8">${rows}</div>
       ${!isNew && eq.qr_token ? `<div class="mt-12">${qrBox(eq.qr_token, 'QR Equipment — cetak untuk kotak alat')}</div>` : ''}
-      <button class="btn btn-gold btn-block mt-16" id="le-save">${icon('check')} Simpan</button>`);
+      <button class="btn btn-gold btn-block mt-16" id="le-save">${icon('check')} Simpan</button>
+      ${!isNew ? `<button type="button" class="btn btn-danger btn-block mt-8" id="le-del">${icon('trash')} Hapus equipment</button>` : ''}`);
     const modalEl = root.querySelector('.modal');
     if (modalEl) modalEl.classList.add('modal-wide');
     mountQrCodes(root);
@@ -362,6 +391,16 @@
         App.render();
       } catch (e) { U.toast(e.message, 'err'); }
     };
+    const delEq = $('#le-del', root);
+    if (delEq) delEq.onclick = async () => {
+      try {
+        if (!confirm(`Hapus equipment "${eq.name}"?`)) return;
+        await Api.logsheet.equipmentDelete(eq.equipment_id);
+        root.innerHTML = '';
+        U.toast('Equipment dihapus', 'ok');
+        App.render();
+      } catch (e) { U.toast(e.message, 'err'); }
+    };
   }
 
   function groupedEquipment(section) {
@@ -396,6 +435,7 @@
         <button class="btn btn-ghost btn-sm" data-act="eq-down" data-id="${esc(e.equipment_id)}" title="Turunkan">↓</button>
         <button class="btn btn-soft btn-sm" data-act="eq-edit" data-id="${esc(e.equipment_id)}">Ubah</button>
         <button class="btn btn-ghost btn-sm" data-act="eq-qr" data-id="${esc(e.equipment_id)}">QR</button>
+        <button class="btn btn-danger btn-sm" data-act="eq-del" data-id="${esc(e.equipment_id)}" title="Hapus">${icon('trash', 14)}</button>
       </td>
     </tr>`;
   }
@@ -418,6 +458,7 @@
             <button type="button" class="btn btn-ghost btn-sm" data-act="zone-up" data-code="${esc(g.zone.code)}" ${gi === 0 ? 'disabled' : ''}>↑</button>
             <button type="button" class="btn btn-ghost btn-sm" data-act="zone-down" data-code="${esc(g.zone.code)}" ${gi === groups.length - 1 ? 'disabled' : ''}>↓</button>
             <button type="button" class="btn btn-soft btn-sm" data-act="zone-edit" data-code="${esc(g.zone.code)}">Ubah area</button>
+            <button type="button" class="btn btn-danger btn-sm" data-act="zone-del" data-code="${esc(g.zone.code)}">${icon('trash', 14)} Hapus</button>
             <button type="button" class="btn btn-gold btn-sm" data-act="add-eq-zone" data-code="${esc(g.zone.code)}">${icon('plus')} Equipment</button>
           </div>
         </div>
@@ -442,6 +483,7 @@
         <div class="flex gap-8 wrap">
           <button type="button" class="btn btn-soft" id="ls-edit-area" ${cur ? '' : 'disabled'}>Ubah section</button>
           ${cur && cur.qr_token ? `<button type="button" class="btn btn-ghost" id="ls-area-qr">QR section</button>` : ''}
+          <button type="button" class="btn btn-danger" id="ls-del-section" ${cur ? '' : 'disabled'}>${icon('trash', 14)} Hapus section</button>
           <button type="button" class="btn btn-gold" id="ls-add-zone" ${cur ? '' : 'disabled'}>${icon('plus')} Tambah area</button>
         </div>
       </div>
@@ -520,6 +562,20 @@
       const cur = st.sections.find((a) => a.area_id === st.areaId);
       if (cur) openPlantAreaForm(cur, null);
     };
+    const delSec = $('#ls-del-section');
+    if (delSec) delSec.onclick = async () => {
+      const cur = st.sections.find((a) => a.area_id === st.areaId);
+      if (!cur) return;
+      try {
+        const n = st.equipment.length;
+        const msg = `Hapus section ${cur.code}? Semua equipment (${n}) di section ini ikut terhapus permanen.`;
+        if (!confirm(msg)) return;
+        await Api.logsheet.areasDelete(cur.area_id);
+        st.areaId = '';
+        U.toast('Section dihapus', 'ok');
+        App.render();
+      } catch (e) { U.toast(e.message, 'err'); }
+    };
     $$('[data-act="zone-edit"]').forEach((b) => {
       b.onclick = () => {
         const cur = st.sections.find((a) => a.area_id === st.areaId);
@@ -529,6 +585,21 @@
     });
     $$('[data-act="zone-up"]').forEach((b) => { b.onclick = () => moveZone(b.dataset.code, -1); });
     $$('[data-act="zone-down"]').forEach((b) => { b.onclick = () => moveZone(b.dataset.code, 1); });
+    $$('[data-act="zone-del"]').forEach((b) => {
+      b.onclick = async () => {
+        const cur = st.sections.find((a) => a.area_id === st.areaId);
+        if (!cur) return;
+        try {
+          const code = String(b.dataset.code || '').toUpperCase();
+          const n = st.equipment.filter((e) => String(e.section_code || '').toUpperCase() === code).length;
+          const msg = `Hapus area ${code}? ${n} equipment di area ini ikut terhapus permanen.`;
+          if (!confirm(msg)) return;
+          await Api.logsheet.plantAreasDelete(cur.area_id, code);
+          U.toast('Area dihapus', 'ok');
+          App.render();
+        } catch (e) { U.toast(e.message, 'err'); }
+      };
+    });
     $$('[data-act="add-eq-zone"]').forEach((b) => {
       b.onclick = () => {
         const cur = st.sections.find((a) => a.area_id === st.areaId);
@@ -553,6 +624,18 @@
     });
     $$('[data-act="eq-up"]').forEach((b) => { b.onclick = () => moveEquipment(b.dataset.id, -1); });
     $$('[data-act="eq-down"]').forEach((b) => { b.onclick = () => moveEquipment(b.dataset.id, 1); });
+    $$('[data-act="eq-del"]').forEach((b) => {
+      b.onclick = async () => {
+        const eq = st.equipment.find((e) => e.equipment_id === b.dataset.id);
+        if (!eq) return;
+        try {
+          if (!confirm(`Hapus equipment "${eq.name}"?`)) return;
+          await Api.logsheet.equipmentDelete(b.dataset.id);
+          U.toast('Equipment dihapus', 'ok');
+          App.render();
+        } catch (e) { U.toast(e.message, 'err'); }
+      };
+    });
     const seed = $('#ls-seed');
     if (seed) seed.onclick = async () => {
       if (!confirm('Isi section FSF/FCF/GH jika belum ada, dan lengkapi sub-parameter resmi (contoh daftar GB) tanpa menghapus yang sudah Anda atur?')) return;
