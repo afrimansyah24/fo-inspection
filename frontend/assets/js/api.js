@@ -43,6 +43,7 @@
     'settings.get': 120000,
     'workbook.data': 45000,
     'reports.slotInfo': 8000,
+    'files.list': 20000,
   };
   const _cache = new Map();
   const _inflight = new Map();
@@ -74,6 +75,10 @@
       bustCache('logsheet.areas.list');
       bustCache('logsheet.manualOptions');
       bustCache('dashboard.summary');
+      bustCache('files.list');
+    }
+    if (/^files\./.test(action) && !/\.list$/.test(action)) {
+      bustCache('files.list');
     }
   }
   // Ambil data baru dari server; request identik yang sedang berjalan digabung (dedup).
@@ -201,6 +206,12 @@
     },
     cro: { notifications: (p) => call('cro.notifications', p || {}) },
     auth: { changePassword: (p) => call('auth.changePassword', p) },
+    files: {
+      list: (p) => call('files.list', p || {}),
+      upload: (p) => call('files.upload', p),
+      update: (p) => call('files.update', p),
+      remove: (id) => call('files.delete', { file_id: id }),
+    },
     logsheet: {
       areasList: () => call('logsheet.areas.list', {}),
       areasCreate: (p) => call('logsheet.areas.create', p),

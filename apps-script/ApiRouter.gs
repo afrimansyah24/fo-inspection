@@ -238,6 +238,7 @@ var ApiRouter_ = (function () {
     'dashboard.summary': true,
     'inspection.progress': true,
     'inspection.report': true,
+    'files.list': true,
   };
   var PUBLIC = { 'auth.login': true };
 
@@ -353,8 +354,12 @@ var ApiRouter_ = (function () {
     db.logsheet_equipment = (db.logsheet_equipment || []).filter(function (e) { return e.area_id !== p.area_id; });
     db.logsheet_areas = (db.logsheet_areas || []).filter(function (x) { return x.area_id !== p.area_id; });
     Db_.deleteEntity(Config_.SHEETS.LOGSHEET_AREAS, p.area_id);
+    var filesRemoved = 0;
+    if (typeof Files_ !== 'undefined' && Files_.removeMatching) {
+      filesRemoved = Files_.removeMatching(db, function (f) { return f.area_id === p.area_id; });
+    }
     Db_.audit('logsheet.areas.delete', cur.name, 'logsheet_area', p.area_id, a.code || '');
-    return { ok: true, equipment_removed: eqRemove.length };
+    return { ok: true, equipment_removed: eqRemove.length, files_removed: filesRemoved };
   };
   handlers['logsheet.plantAreas.delete'] = function (db, cur, p) {
     Auth_.needRole(cur, 'ADMIN');
@@ -373,8 +378,14 @@ var ApiRouter_ = (function () {
     a.plant_areas = (a.plant_areas || []).filter(function (z) { return String(z.code || '').toUpperCase() !== code; });
     a.updated_at = nowIso();
     if (typeof Logsheet_ !== 'undefined' && Logsheet_.syncPlantAreas) Logsheet_.syncPlantAreas(a, db.logsheet_equipment || []);
+    var filesRemovedZ = 0;
+    if (typeof Files_ !== 'undefined' && Files_.removeMatching) {
+      filesRemovedZ = Files_.removeMatching(db, function (f) {
+        return f.area_id === p.area_id && String(f.area_code || '').toUpperCase() === code;
+      });
+    }
     Db_.audit('logsheet.plantAreas.delete', cur.name, 'logsheet_area', a.area_id, code);
-    return { ok: true, equipment_removed: eqRemove.length, area: a };
+    return { ok: true, equipment_removed: eqRemove.length, files_removed: filesRemovedZ, area: a };
   };
   handlers['logsheet.equipment.list'] = function (db, u, p) {
     p = p || {};
@@ -1192,6 +1203,91 @@ var ApiRouter_ = (function () {
     var sh = ensureShutdownFromTicket_(db, ticket, p);
     Db_.audit('shutdown.createManual', cur.name, 'shutdown', sh.shutdown_id, tid);
     return { item: sh, ticket: ticket, finding: fnd };
+  };
+
+
+  handlers['files.list'] = function (db, u, p) {
+    Auth_.needRole(u, 'FO', 'CRO', 'ADMIN');
+    p = p || {};
+    var list = (db.db_files || []).slice();
+    if (p.area_id) list = list.filter(function (f) { return f.area_id === p.area_id; });
+    if (p.area_code) {
+      var zc = String(p.area_code).trim().toUpperCase();
+      list = list.filter(function (f) { return String(f.area_code || '').toUpperCase() === zc; });
+    }
+    list.sort(function (a, b) {
+      var c = String(a.section_code || '').localeCompare(String(b.section_code || ''));
+      if (c) return c;
+      c = String(a.area_code || '').localeCompare(String(b.area_code || ''));
+      if (c) return c;
+      return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
+    });
+    var sections = (db.logsheet_areas || []).filter(function (a) { return a.active !== false; }).map(function (a) {
+      return { area_id: a.area_id, code: a.code, name: a.name, plant_areas: a.plant_areas || [] };
+    });
+    sections.sort(function (a, b) { return String(a.code || '').localeCompare(String(b.code || '')); });
+    return { files: list, sections: sections };
+  };
+  handlers['files.upload'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    if (typeof Files_ === 'undefined') throw new Error('Modul Files belum terpasang di Apps Script');
+    if (!p.area_id) throw new Error('Section wajib');
+    var sec = (db.logsheet_areas || []).find(function (x) { return x.area_id === p.area_id; });
+    if (!sec) throw new Error('Section tidak ditemukan');
+    var code = String(p.area_code || '').trim().toUpperCase();
+    if (!code) throw new Error('Area wajib');
+    var title = String(p.title || '').trim();
+    if (!title) throw new Error('Judul file wajib');
+    var kind = Files_.normalizeKind(p.kind);
+    var saved = Files_.saveBlob(sec.code || sec.area_id, code, p.file_name, p.mime, p.data_url);
+    var rec = {
+      file_id: uid('DF'),
+      area_id: sec.area_id,
+      section_code: String(sec.code || '').toUpperCase(),
+      section_name: sec.name || '',
+      area_code: code,
+      title: title,
+      kind: kind,
+      file_name: p.file_name || title,
+      mime: saved.mime,
+      media: saved.media,
+      size_bytes: saved.size_bytes,
+      drive_file_id: saved.drive_file_id,
+      thumb_url: saved.thumb_url,
+      preview_url: saved.preview_url,
+      created_by: cur.name,
+      created_at: nowIso(),
+      updated_at: nowIso(),
+    };
+    db.db_files = db.db_files || [];
+    db.db_files.push(rec);
+    Db_.audit('files.upload', cur.name, 'db_file', rec.file_id, rec.title);
+    return { file: rec };
+  };
+  handlers['files.update'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    var rec = (db.db_files || []).find(function (f) { return f.file_id === p.file_id; });
+    if (!rec) throw new Error('File tidak ditemukan');
+    if (p.title !== undefined) {
+      var title = String(p.title || '').trim();
+      if (!title) throw new Error('Judul wajib');
+      rec.title = title;
+    }
+    if (p.kind !== undefined) rec.kind = Files_.normalizeKind(p.kind);
+    rec.updated_at = nowIso();
+    Db_.audit('files.update', cur.name, 'db_file', rec.file_id, rec.title);
+    return { file: rec };
+  };
+  handlers['files.delete'] = function (db, cur, p) {
+    Auth_.needRole(cur, 'ADMIN');
+    if (!p.file_id) throw new Error('file_id wajib');
+    var rec = (db.db_files || []).find(function (f) { return f.file_id === p.file_id; });
+    if (!rec) throw new Error('File tidak ditemukan');
+    if (typeof Files_ !== 'undefined') Files_.trash(rec.drive_file_id);
+    db.db_files = (db.db_files || []).filter(function (f) { return f.file_id !== p.file_id; });
+    Db_.deleteEntity(Config_.SHEETS.DATABASE_FILES, p.file_id);
+    Db_.audit('files.delete', cur.name, 'db_file', p.file_id, rec.title || '');
+    return { ok: true };
   };
 
   handlers['settings.get'] = function (db, u) {

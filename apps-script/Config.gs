@@ -13,6 +13,7 @@ var Config_ = (function () {
     AUDIT: 'Audit',
     LOGSHEET_AREAS: 'LogsheetAreas',
     LOGSHEET_EQUIPMENT: 'LogsheetEquipment',
+    DATABASE_FILES: 'DatabaseFiles',
     INSPECTION_LOG: 'InspectionLog',
   };
   function spreadsheetId() {

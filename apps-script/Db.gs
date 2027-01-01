@@ -13,6 +13,7 @@ var Db_ = (function () {
     { key: 'shutdown', idField: 'shutdown_id', sheet: 'SHUTDOWN' },
     { key: 'logsheet_areas', idField: 'area_id', sheet: 'LOGSHEET_AREAS' },
     { key: 'logsheet_equipment', idField: 'equipment_id', sheet: 'LOGSHEET_EQUIPMENT' },
+    { key: 'db_files', idField: 'file_id', sheet: 'DATABASE_FILES' },
   ];
 
   function ss() { return SpreadsheetApp.openById(Config_.spreadsheetId()); }
@@ -108,8 +109,25 @@ var Db_ = (function () {
     } catch (e) {}
     return out;
   }
+  function ensureCollectionSheets() {
+    var spreadsheet = ss();
+    COLLECTIONS.forEach(function (c) {
+      var name = Config_.SHEETS[c.sheet];
+      if (!name) return;
+      var sh = spreadsheet.getSheetByName(name);
+      if (!sh) {
+        sh = spreadsheet.insertSheet(name);
+        sh.getRange(1, 1, 1, 3).setValues([['id', 'json', 'updated_at']]);
+        sh.setFrozenRows(1);
+      } else if (sh.getLastRow() === 0) {
+        sh.getRange(1, 1, 1, 3).setValues([['id', 'json', 'updated_at']]);
+        sh.setFrozenRows(1);
+      }
+    });
+  }
   function loadDb() {
     var db = {};
+    ensureCollectionSheets();
     COLLECTIONS.forEach(function (c) { db[c.key] = listEntities(Config_.SHEETS[c.sheet]); });
     db.draft_versions = loadDraftVersions_();
     db.settings = loadSettings_();

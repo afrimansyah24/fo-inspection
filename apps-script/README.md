@@ -9,6 +9,7 @@
 | `Db.gs` | Spreadsheet CRUD, seed user |
 | `Auth.gs` | Token session (Cache) |
 | `Photos.gs` | Upload base64 → Drive |
+| `Files.gs` | Database File (PFD/PID) → Drive, sheet `DatabaseFiles` otomatis |
 | `ApiRouter.gs` | Semua `action` API |
 | `Shift.gs` | Konteks shift 06:00–06:00, validasi FO |
 | `Logsheet.gs` | Master area/equipment/parameter + QR |

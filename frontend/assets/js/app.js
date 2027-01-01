@@ -5,15 +5,17 @@
   const App = { state: { route: '', params: {}, user: null, summary: null, slot: null, booted: false }, views: {} };
   window.App = App;
 
-  App.nav = [
+  const FO_NAV = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'start', label: 'Mulai Inspeksi', icon: 'clipboard' },
     { route: 'reports', label: 'Laporan & Draft', icon: 'file', countKey: 'drafts' },
+    { route: 'files', label: 'Database File', icon: 'layers' },
     { route: 'maintenance', label: 'Maintenance', icon: 'wrench', countKey: 'openFindings' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power', countKey: 'shutdown' },
     { route: 'pdf', label: 'Download PDF', icon: 'download' },
     { route: 'settings', label: 'Pengaturan', icon: 'settings' },
   ];
+  App.nav = FO_NAV.slice();
   App.tabs = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'maintenance', label: 'Maint.', icon: 'wrench' },
@@ -25,6 +27,7 @@
   const CRO_NAV = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'foInspection', label: 'FO Inspection', icon: 'clipboard' },
+    { route: 'files', label: 'Database File', icon: 'layers' },
     { route: 'maintenance', label: 'Maintenance', icon: 'wrench', countKey: 'openFindings' },
     { route: 'shutdown', label: 'Shutdown', icon: 'power', countKey: 'shutdown' },
     { route: 'pdf', label: 'Download PDF', icon: 'download' },
@@ -39,6 +42,7 @@
   const ADMIN_NAV = [
     { route: 'dashboard', label: 'Beranda', icon: 'home' },
     { route: 'logsheet', label: 'Kelola Logsheet', icon: 'list' },
+    { route: 'files', label: 'Database File', icon: 'layers' },
     { route: 'foInspection', label: 'FO Inspection', icon: 'clipboard' },
     { route: 'foAccounts', label: 'Kelola Akun FO', icon: 'user' },
     { route: 'maintenance', label: 'Maintenance', icon: 'wrench' },
@@ -51,7 +55,8 @@
     if (!u) return App.nav.slice();
     if (u.role === 'ADMIN') return ADMIN_NAV.slice();
     if (u.role === 'CRO') return CRO_NAV.slice();
-    return App.nav.slice();
+    if (u.role === 'FO') return FO_NAV.slice();
+    return App.nav.filter((n) => n.route !== 'files');
   };
   App.tabsForRole = (u) => {
     if (u && u.role === 'CRO') return CRO_TABS.slice();
@@ -260,6 +265,7 @@
     if (route === 'dashboard' || route === 'dashboardAdmin' || route === 'dashboardCro') return !!(App.state.summary || (Api.peek && Api.peek('dashboard.summary', {})));
     if (route === 'reports') return !!(Api.peek && Api.peek('reports.list', { mineOnly: false }));
     if (route === 'foInspection') return !!(Api.peek && Api.peek('inspection.progress', { date: U.shiftWorkDate(), shift: U.currentShift() }));
+    if (route === 'files') return !!(Api.peek && Api.peek('files.list', {}));
     return false;
   };
   App.prefetchRoute = (route) => {
@@ -278,6 +284,9 @@
       safe(Api.dashboard.summary());
     } else if (route === 'reports') {
       safe(Api.reports.list({ mineOnly: false }));
+    } else if (route === 'files') {
+      safe(Api.files.list({}));
+      safe(Api.logsheet.areasList());
     } else if (route === 'foInspection') {
       safe(Api.inspection.progress({ date: U.shiftWorkDate(), shift: U.currentShift() }));
     }
@@ -327,6 +336,11 @@
     }
     if (INSPECTION_VIEW_ROUTES.indexOf(route) >= 0 && !App.isAdmin() && !App.isCro()) {
       U.toast('Menu ini hanya untuk admin / CRO.', 'err');
+      App.go('#/dashboard');
+      return;
+    }
+    if (route === 'files' && !App.isAdmin() && !App.isCro() && !App.isFo()) {
+      U.toast('Database File hanya untuk FO, CRO, dan admin.', 'err');
       App.go('#/dashboard');
       return;
     }

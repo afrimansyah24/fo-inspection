@@ -130,7 +130,7 @@ const sandbox = {
 };
 vm.createContext(sandbox);
 
-const files = ['Config.gs', 'Shift.gs', 'Db.gs', 'Auth.gs', 'Photos.gs', 'Logsheet.gs', 'LogsheetSeed.gs', 'FoWorkbookMap.gs', 'InspectionExport.gs', 'ShiftWorkbookExport.gs', 'ApiRouter.gs', 'Code.gs'];
+const files = ['Config.gs', 'Shift.gs', 'Db.gs', 'Auth.gs', 'Photos.gs', 'Files.gs', 'Logsheet.gs', 'LogsheetSeed.gs', 'FoWorkbookMap.gs', 'InspectionExport.gs', 'ShiftWorkbookExport.gs', 'ApiRouter.gs', 'Code.gs'];
 let code = '';
 for (const f of files) code += fs.readFileSync(path.join(GS_DIR, f), 'utf8') + '\n';
 vm.runInContext(code, sandbox, { filename: 'bundle.gs' });
