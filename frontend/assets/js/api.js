@@ -161,6 +161,7 @@
       submit: (p) => call('reports.submit', p),
       reopen: (p) => call('reports.reopen', p),
       deleteDraft: (p) => call('reports.deleteDraft', p),
+      deleteBulk: (p) => call('reports.deleteBulk', p),
       assign: (p) => call('reports.assign', p),
       history: (p) => call('reports.history', p),
       prevRef: (p) => call('reports.prevRef', p),

@@ -382,41 +382,111 @@
     FO_FILTER_AREA,
   ];
   const RF_ID = 'fo-reports';
+  let _reportsDeletableIds = [];
+  let _maintPdfList = [];
+  let _shutdownPdfList = [];
+  function canDeleteReport(r) {
+    const u = App.state.user;
+    if (!u || !r) return false;
+    if (r.status === 'SUBMITTED') return u.role === 'ADMIN' || u.role === 'SUPERVISOR';
+    if (r.mine) return true;
+    return u.role === 'ADMIN' || u.role === 'SUPERVISOR';
+  }
+  function reportDeleteBtn(r) {
+    if (!canDeleteReport(r)) return '';
+    return `<button type="button" class="btn btn-ghost btn-sm" data-act="delete-report" data-id="${esc(r.report_id)}" data-status="${esc(r.status)}" title="Hapus">${icon('trash', 14)}</button>`;
+  }
+  async function deleteReportsByIds(ids, confirmMsg) {
+    const arr = (ids || []).filter(Boolean);
+    if (!arr.length) { U.toast('Tidak ada laporan yang dapat dihapus', 'err'); return; }
+    if (!confirm(confirmMsg || `Hapus ${arr.length} laporan? Tindakan ini tidak dapat dibatalkan.`)) return;
+    try {
+      const r = await Api.reports.deleteBulk({ report_ids: arr });
+      const n = (r && r.deleted) || arr.length;
+      U.toast(n + ' laporan dihapus', 'ok');
+      App.invalidateSummary && App.invalidateSummary();
+      App.render();
+    } catch (e) { U.toast(e.message, 'err'); }
+  }
   App.views.reports = async () => {
     const data = await Api.reports.list({ mineOnly: false });
     let list = data.reports || [];
     if (rf.mine) list = list.filter((r) => r.mine);
     if (rf.status) list = list.filter((r) => r.status === rf.status);
     if (rf.area) list = list.filter((r) => r.area === rf.area);
-    const rows = list.map((r) => `<tr style="cursor:pointer" data-act="open-report-row" data-id="${esc(r.report_id)}" data-status="${esc(r.status)}">
-        <td><b class="mono small">${esc(r.report_id)}</b></td>
-        <td>${areaChip(r.area)}<div class="small muted">${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</div></td>
-        <td>${esc(U.fmtDate(r.report_date))}</td>
-        <td><b class="small">${esc(r.fo_name)}</b><div class="small muted mono">${esc(r.fo_badge)} ${r.fo_crew ? '· Grup ' + esc(r.fo_crew) : ''}</div></td>
-        <td>${U.statusBadge(r.status)}</td>
-        <td class="small muted">${esc(U.fmtDateTime(r.updated_at))}</td>
-        <td><button class="btn ${r.status === 'SUBMITTED' ? 'btn-soft' : 'btn-gold'} btn-sm" data-act="open-report" data-id="${esc(r.report_id)}">${r.status === 'SUBMITTED' ? 'Lihat' : 'Lanjutkan'}</button></td>
+    _reportsDeletableIds = list.filter(canDeleteReport).map((r) => r.report_id);
+    const delAllBtn = _reportsDeletableIds.length
+      ? `<button type="button" class="btn btn-ghost btn-sm" data-act="delete-reports-all">${icon('trash', 14)} Hapus semua (${_reportsDeletableIds.length})</button>`
+      : '';
+    const rows = list.map((r) => `<tr data-act="open-report-row" data-id="${esc(r.report_id)}" data-status="${esc(r.status)}" style="cursor:pointer">
+        <td data-act="open-report" data-id="${esc(r.report_id)}"><b class="mono small">${esc(r.report_id)}</b></td>
+        <td data-act="open-report" data-id="${esc(r.report_id)}">${areaChip(r.area)}<div class="small muted">${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</div></td>
+        <td data-act="open-report" data-id="${esc(r.report_id)}">${esc(U.fmtDate(r.report_date))}</td>
+        <td data-act="open-report" data-id="${esc(r.report_id)}"><b class="small">${esc(r.fo_name)}</b><div class="small muted mono">${esc(r.fo_badge)} ${r.fo_crew ? '· Grup ' + esc(r.fo_crew) : ''}</div></td>
+        <td data-act="open-report" data-id="${esc(r.report_id)}">${U.statusBadge(r.status)}</td>
+        <td data-act="open-report" data-id="${esc(r.report_id)}" class="small muted">${esc(U.fmtDateTime(r.updated_at))}</td>
+        <td><div class="flex gap-6 wrap"><button class="btn ${r.status === 'SUBMITTED' ? 'btn-soft' : 'btn-gold'} btn-sm" data-act="open-report" data-id="${esc(r.report_id)}">${r.status === 'SUBMITTED' ? 'Lihat' : 'Lanjutkan'}</button>${reportDeleteBtn(r)}</div></td>
       </tr>`).join('');
     const my = data.reports.filter((r) => r.mine && r.status !== 'SUBMITTED');
     return `<div class="page-head">
         <div class="grow min-w-0"><h1 class="page-title">Laporan &amp; Draft</h1><div class="page-sub">Draft dan riwayat pengisian logsheet tersimpan di server per akun — tetap ada setelah logout (login ulang untuk melanjutkan).</div></div>
         <div class="page-head-actions"><button class="btn btn-gold" data-nav="start">${icon('plus')} Mulai Inspeksi</button></div></div>
-      ${my.length ? `<div class="glass card"><div class="card-title">Draft yang belum selesai (${my.length})</div><div class="grid g-2 mt-12">${my.map((r) => `<div class="area-card active" style="cursor:default"><span class="area-ico">${esc(r.area)}</span><div class="grow"><b class="small">${esc(r.area)} · ${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</b><div class="small muted">${esc(U.fmtDate(r.report_date))} · ${esc(r.fo_name)} · ${esc(U.fmtDateTime(r.updated_at))}</div></div><button class="btn btn-gold btn-sm" data-act="open-report" data-id="${esc(r.report_id)}">Lanjutkan Draft</button></div>`).join('')}</div></div>` : ''}
+      ${my.length ? `<div class="glass card"><div class="card-title">Draft yang belum selesai (${my.length})</div><div class="grid g-2 mt-12">${my.map((r) => `<div class="area-card active" style="cursor:default"><span class="area-ico">${esc(r.area)}</span><div class="grow"><b class="small">${esc(r.area)} · ${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</b><div class="small muted">${esc(U.fmtDate(r.report_date))} · ${esc(r.fo_name)} · ${esc(U.fmtDateTime(r.updated_at))}</div></div><div class="flex gap-6 wrap"><button class="btn btn-gold btn-sm" data-act="open-report" data-id="${esc(r.report_id)}">Lanjutkan Draft</button>${reportDeleteBtn(r)}</div></div>`).join('')}</div></div>` : ''}
       <div class="glass card">
-        <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(RF_ID, rf, RF_FIELDS)}</div>
-        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Laporan</th><th>Area / Slot</th><th>Tanggal Kerja</th><th>FO Pengisi (PIC)</th><th>Status</th><th>Update Terakhir</th><th></th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty">Belum ada laporan.</div></td></tr>'}</tbody></table></div>
-        <div class="fc-cards mt-12" style="display:none">${list.map((r) => `<div class="pcard"><div class="flex justify-between items-center"><div>${areaChip(r.area)} <b class="small">${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</b></div>${U.statusBadge(r.status)}</div><div class="small muted mt-8">${esc(U.fmtDate(r.report_date))} · ${esc(r.fo_name)} · Grup ${esc(r.fo_crew || '—')}</div><button class="btn ${r.status === 'SUBMITTED' ? 'btn-soft' : 'btn-gold'} btn-sm btn-block mt-8" data-act="open-report" data-id="${esc(r.report_id)}">${r.status === 'SUBMITTED' ? 'Lihat Laporan' : 'Lanjutkan Draft'}</button></div>`).join('')}</div>
+        <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(RF_ID, rf, RF_FIELDS)}${delAllBtn}</div>
+        <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Laporan</th><th>Area / Slot</th><th>Tanggal Kerja</th><th>FO Pengisi (PIC)</th><th>Status</th><th>Update Terakhir</th><th>Aksi</th></tr></thead><tbody>${rows || '<tr><td colspan="7"><div class="empty">Belum ada laporan.</div></td></tr>'}</tbody></table></div>
+        <div class="fc-cards mt-12" style="display:none">${list.map((r) => `<div class="pcard"><div class="flex justify-between items-center"><div>${areaChip(r.area)} <b class="small">${esc(U.curShiftLabel(r.shift))} · ${esc(U.typeLabel(r.inspection_type))}</b></div>${U.statusBadge(r.status)}</div><div class="small muted mt-8">${esc(U.fmtDate(r.report_date))} · ${esc(r.fo_name)} · Grup ${esc(r.fo_crew || '—')}</div><div class="flex gap-6 mt-8"><button class="btn ${r.status === 'SUBMITTED' ? 'btn-soft' : 'btn-gold'} btn-sm grow" data-act="open-report" data-id="${esc(r.report_id)}">${r.status === 'SUBMITTED' ? 'Lihat Laporan' : 'Lanjutkan Draft'}</button>${reportDeleteBtn(r)}</div></div>`).join('')}</div>
       </div>`;
   };
   function bindReportsList() {
     U.registerFilterPanel(RF_ID, rf, RF_FIELDS, () => App.render());
     U.bindFilterButtons(document, RF_ID);
     $$('[data-act="open-report"]').forEach((b) => b.onclick = (e) => { e.stopPropagation(); App.openReport(b.dataset.id); });
-    $$('[data-act="open-report-row"]').forEach((tr) => tr.onclick = () => App.openReport(tr.dataset.id));
+    $$('[data-act="open-report-row"]').forEach((tr) => tr.onclick = (e) => {
+      if (e.target.closest('[data-act="delete-report"]')) return;
+      App.openReport(tr.dataset.id);
+    });
+    $$('[data-act="delete-report"]').forEach((b) => b.onclick = async (e) => {
+      e.stopPropagation();
+      const id = b.dataset.id;
+      const submitted = b.dataset.status === 'SUBMITTED';
+      const msg = submitted ? 'Laporan submitted akan dihapus permanen. Lanjutkan?' : 'Hapus laporan ini? Riwayat draft akan hilang.';
+      await deleteReportsByIds([id], msg);
+    });
+    const delAll = $('[data-act="delete-reports-all"]');
+    if (delAll) delAll.onclick = () => deleteReportsByIds(_reportsDeletableIds.slice(), `Hapus semua ${_reportsDeletableIds.length} laporan yang tampil di filter ini?`);
     const cards = document.querySelector('.fc-cards');
     const table = document.querySelector('.table-wrap');
     if (window.matchMedia('(max-width:1023px)').matches) { if (table) table.style.display = 'none'; if (cards) cards.style.display = ''; }
   };
+  function bindMaintPdfDownload() {
+    const btn = $('[data-act="maint-pdf-dl"]');
+    if (!btn || !window.ListPdfExporter) return;
+    btn.onclick = async () => {
+      const prev = btn.innerHTML;
+      btn.disabled = true;
+      btn.textContent = 'Menyusun PDF…';
+      try {
+        await ListPdfExporter.downloadMaintenance(_maintPdfList);
+        U.toast('PDF daftar maintenance diunduh', 'ok');
+      } catch (e) { U.toast(e.message, 'err'); }
+      finally { btn.disabled = false; btn.innerHTML = prev; }
+    };
+  }
+  function bindShutdownPdfDownload() {
+    const btn = $('[data-act="shutdown-pdf-dl"]');
+    if (!btn || !window.ListPdfExporter) return;
+    btn.onclick = async () => {
+      const prev = btn.innerHTML;
+      btn.disabled = true;
+      btn.textContent = 'Menyusun PDF…';
+      try {
+        await ListPdfExporter.downloadShutdown(_shutdownPdfList);
+        U.toast('PDF daftar shutdown diunduh', 'ok');
+      } catch (e) { U.toast(e.message, 'err'); }
+      finally { btn.disabled = false; btn.innerHTML = prev; }
+    };
+  }
 
   // ---------- FO Inspection progress (admin / CRO, read-only) ----------
   const ipf = { date: U.shiftWorkDate(), shift: U.currentShift() };
@@ -604,6 +674,8 @@
     ]);
     if (needAreas && arRes) { laAreas = (arRes.areas || []).filter((a) => a.active !== false); App._logsheetAreas = laAreas; }
     const items = sdata.items || [];
+    _shutdownPdfList = items;
+    const shPdfBtn = items.length ? `<button type="button" class="btn btn-soft btn-sm" data-act="shutdown-pdf-dl">${icon('pdf', 15)} Download PDF</button>` : '';
     const title = isAdmin ? 'Shutdown (lihat saja)' : 'Antrean Shutdown';
     const subtxt = isAdmin
       ? 'Daftar item shutdown — filter area, tanggal, status. Hanya baca; update progress oleh FO tim Maintenance.'
@@ -611,7 +683,7 @@
     const addShBtn = canAddShutdownManual() ? `<div class="page-head-actions"><button type="button" class="btn btn-gold btn-sm" data-act="shutdown-manual-add">${icon('plus')} Tambah manual</button></div>` : '';
     return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">${title}</h1><div class="page-sub">${subtxt}</div></div>${addShBtn}</div>
       <div class="glass card">
-        <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(SHF_ID, shf, shFilterFields(App._logsheetAreas || []))}</div>
+        <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(SHF_ID, shf, shFilterFields(App._logsheetAreas || []))}${shPdfBtn}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID</th><th>Judul</th><th>Area / Target</th><th>Foto</th><th>Status</th><th>Progress</th></tr></thead>
         <tbody>${items.map(shutdownRow).join('') || '<tr><td colspan="7"><div class="empty">Tidak ada data sesuai filter.</div></td></tr>'}</tbody></table></div></div>`;
   };
@@ -624,6 +696,7 @@
     $$('[data-act="open-shutdown"]').forEach((b) => b.onclick = () => App.go('#/shutdown/' + b.dataset.id));
     const shAdd = $('[data-act="shutdown-manual-add"]');
     if (shAdd) shAdd.onclick = () => openShutdownManualModal();
+    bindShutdownPdfDownload();
   };
 
   // ---------- maintenance list ----------
@@ -667,11 +740,13 @@
     App._logsheetAreas = laAreas;
     const tdata = tRes;
     let list = applyTicketFilters(tdata.tickets || []);
+    _maintPdfList = list;
+    const maintPdfBtn = list.length ? `<button type="button" class="btn btn-soft btn-sm" data-act="maint-pdf-dl">${icon('pdf', 15)} Download PDF</button>` : '';
     if (isAdmin) {
       const addMaintBtn = canAddManualMaint() ? `<div class="page-head-actions"><button type="button" class="btn btn-gold btn-sm" data-act="maint-manual-add">${icon('plus')} Tambah manual</button></div>` : '';
       return `<div class="page-head"><div class="grow min-w-0"><h1 class="page-title">Maintenance (lihat saja)</h1><div class="page-sub">Riwayat tiket finding semua tanggal — sinkron dengan upload FO. Admin hanya melihat; nomor SAP diisi CRO.</div></div>${addMaintBtn}</div>
         <div class="glass card">
-          <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor / SAP…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, maintFilterFields(App._logsheetAreas || []))}</div>
+          <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor / SAP…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, maintFilterFields(App._logsheetAreas || []))}${maintPdfBtn}</div>
           <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan</th><th>Area / Pelapor</th><th>No. SAP</th><th>Foto</th><th>Status</th><th>Progress</th><th>Aksi</th></tr></thead>
           <tbody>${list.map((t) => {
             const moveBtn = canMoveToShutdown(t)
@@ -704,9 +779,9 @@
       <div class="grid g-4 kpi-grid logsheet-kpi">
         ${kpiMini('Open', cnt.OPEN, 'red')}${kpiMini('In Progress', cnt.IN_PROGRESS, 'blue')}${kpiMini('Done', cnt.DONE, 'green')}${kpiMini('Postponed', cnt.POSTPONED, 'amber')}${kpiMini('Cancelled', cnt.CANCELLED, '')}${kpiMini('Shutdown', cnt.SHUTDOWN, 'purple')}
       </div>
-      ${shTab ? `<div class="glass card"><div class="card-title">Antrean Shutdown (${sItems.length} item)</div><div class="grid g-3 mt-12">${shCards || '<div class="empty">Belum ada item shutdown.</div>'}</div></div>` : `
+      ${shTab ? (() => { _shutdownPdfList = sItems; const shPdfBtn2 = sItems.length ? `<button type="button" class="btn btn-soft btn-sm" data-act="shutdown-pdf-dl">${icon('pdf', 15)} Download PDF</button>` : ''; return `<div class="glass card"><div class="flex justify-between items-center wrap gap-8"><div class="card-title">Antrean Shutdown (${sItems.length} item)</div>${shPdfBtn2}</div><div class="grid g-3 mt-12">${shCards || '<div class="empty">Belum ada item shutdown.</div>'}</div></div>`; })() : `
       <div class="glass card">
-        <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, maintFilterFields(App._logsheetAreas || []))}</div>
+        <div class="filter-row"><input class="input" id="m-q" placeholder="Cari ID / pelapor…" value="${esc(mf.q)}"><span class="small muted">Filter</span>${U.filterCompactBtn(MF_ID, mf, maintFilterFields(App._logsheetAreas || []))}${maintPdfBtn}</div>
         <div class="table-wrap mt-12"><table class="tbl"><thead><tr><th>ID Tiket</th><th>Temuan &amp; Equipment</th><th>Pelapor (Grup)</th><th>Foto Terakhir</th><th>Status</th><th>No. SAP</th><th>Progress</th><th>Aksi</th></tr></thead><tbody>${list.map((t) => ticketRow(t)).join('') || '<tr><td colspan="8"><div class="empty">Tidak ada tiket sesuai filter.</div></td></tr>'}</tbody></table></div>
       </div>`}`;
   };
@@ -729,6 +804,8 @@
     });
     const maintAdd = $('[data-act="maint-manual-add"]');
     if (maintAdd) maintAdd.onclick = () => openManualMaintModal();
+    bindMaintPdfDownload();
+    bindShutdownPdfDownload();
     $$('tr[data-id]').forEach((tr) => {
       tr.onclick = (e) => {
         if (e.target.closest('[data-act="move-shutdown"]') || e.target.closest('[data-act="open-ticket"]')) return;

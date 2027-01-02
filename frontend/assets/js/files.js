@@ -1,10 +1,10 @@
-/* Database File — PFD/PID library: card grid + fullscreen preview */
+/* Database File — PFD/PID library: explorer list + side preview + fullscreen */
 (function () {
   'use strict';
   const { $, $$, esc, icon } = U;
   const MAX_BYTES = 12 * 1024 * 1024;
   const KIND_LABEL = { PFD: 'PFD', PID: 'P&ID', OTHER: 'Lainnya' };
-  const st = { sectionId: '', areaCode: '', q: '', kind: '', files: [], sections: [] };
+  const st = { sectionId: '', areaCode: '', q: '', kind: '', files: [], sections: [], selectedId: '' };
   const DF_ID = 'db-files';
 
   function dfFilterFields() {
@@ -165,26 +165,58 @@
     paintViewer(list, i);
   }
 
-  function cardHtml(f, admin) {
+  function previewStageHtml(f) {
+    if (!f || !f.preview_url) {
+      return `<div class="file-expl-empty muted small">Pilih file di daftar. Ketuk dua kali untuk layar penuh.</div>`;
+    }
+    const isPdf = f.media === 'pdf' || f.mime === 'application/pdf';
+    if (isPdf) {
+      return `<iframe title="${esc(f.title)}" src="${esc(f.preview_url)}" allow="fullscreen" referrerpolicy="no-referrer"></iframe>`;
+    }
+    return `<img alt="${esc(f.title)}" src="${esc(f.preview_url || f.thumb_url)}" referrerpolicy="no-referrer" />`;
+  }
+  function listRowHtml(f, active, admin) {
     const thumb = f.thumb_url
-      ? `<img src="${esc(f.thumb_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">`
+      ? `<img class="file-expl-thumb" src="${esc(f.thumb_url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentElement.classList.add('no-img')">`
       : '';
     const adminBtns = admin
-      ? `<div class="file-card-admin">
-           <button type="button" class="btn btn-soft btn-sm" data-act="f-edit" data-id="${esc(f.file_id)}">Ubah</button>
-           <button type="button" class="btn btn-danger btn-sm" data-act="f-del" data-id="${esc(f.file_id)}">${icon('trash', 14)}</button>
-         </div>`
+      ? `<span class="file-expl-actions">
+           <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="f-edit" data-id="${esc(f.file_id)}" title="Ubah">${icon('settings', 14)}</button>
+           <button type="button" class="btn btn-ghost btn-icon btn-sm" data-act="f-del" data-id="${esc(f.file_id)}" title="Hapus">${icon('trash', 14)}</button>
+         </span>`
       : '';
-    return `<article class="file-card glass">
-      <button type="button" class="file-card-hit" data-act="f-open" data-id="${esc(f.file_id)}" aria-label="Buka ${esc(f.title)}">
-        <div class="file-card-preview">${thumb}<div class="file-card-kind">${kindBadge(f.kind)}</div></div>
-        <div class="file-card-body">
-          <div class="file-card-title">${esc(f.title)}</div>
-          <div class="file-card-meta"><span class="mono">${esc(f.area_code || '—')}</span><span>${esc(fmtSize(f.size_bytes))}</span></div>
-        </div>
-      </button>
+    return `<div class="file-expl-row ${active ? 'active' : ''}" role="button" tabindex="0" data-act="f-pick" data-id="${esc(f.file_id)}" aria-selected="${active ? 'true' : 'false'}">
+      <div class="file-expl-thumb-wrap ${f.thumb_url ? '' : 'no-img'}">${thumb}${kindBadge(f.kind)}</div>
+      <div class="file-expl-text min-w-0 grow">
+        <div class="file-expl-title">${esc(f.title)}</div>
+        <div class="file-expl-meta mono small muted">${esc(f.section_code || '')} · ${esc(f.area_code || '—')} · ${esc(fmtSize(f.size_bytes))}</div>
+      </div>
       ${adminBtns}
-    </article>`;
+    </div>`;
+  }
+  function selectedFile(files) {
+    if (st.selectedId && files.some((f) => f.file_id === st.selectedId)) {
+      return files.find((f) => f.file_id === st.selectedId);
+    }
+    return files[0] || null;
+  }
+  function explorerHtml(files, admin) {
+    const pick = selectedFile(files);
+    const list = files.map((f) => listRowHtml(f, pick && f.file_id === pick.file_id, admin)).join('');
+    const head = pick
+      ? `<div class="file-expl-head min-w-0 grow"><div class="file-expl-head-k">${esc(pick.section_code || '')} · ${esc(pick.area_code || '')}</div><b class="file-expl-head-t">${esc(pick.title)}</b></div>`
+      : `<div class="file-expl-head muted small">Pratinjau</div>`;
+    const fsBtn = pick
+      ? `<button type="button" class="btn btn-soft btn-sm" data-act="f-open" data-id="${esc(pick.file_id)}">${icon('expand', 15)} Layar penuh</button>`
+      : '';
+    return `<div class="file-explorer glass">
+      <div class="file-expl-list" id="df-file-list">${list || '<div class="empty small" style="padding:16px">Tidak ada file.</div>'}</div>
+      <div class="file-expl-preview">
+        <div class="file-expl-preview-bar">${head}${fsBtn}</div>
+        <div id="df-preview-stage" class="file-expl-stage">${previewStageHtml(pick)}</div>
+        <div class="file-expl-hint small muted">Klik daftar untuk pratinjau · klik dua kali untuk layar penuh</div>
+      </div>
+    </div>`;
   }
 
   function uploadPanel(sec) {
@@ -216,14 +248,11 @@
     const sec = uploadSection();
     const files = visibleFiles();
     const admin = isAdmin();
-    const empty = files.length
-      ? ''
-      : `<div class="empty glass">${admin ? 'Belum ada file di filter ini. Unggah PFD atau P&ID di panel kanan.' : 'Belum ada PFD/P&ID untuk filter ini.'}</div>`;
-    const grid = files.map((f) => cardHtml(f, admin)).join('');
+    const explorer = files.length ? explorerHtml(files, admin) : `<div class="empty glass">${admin ? 'Belum ada file di filter ini. Unggah PFD atau P&ID di panel kanan.' : 'Belum ada PFD/P&ID untuk filter ini.'}</div>`;
     return `<div class="page-head">
         <div class="grow min-w-0">
           <h1 class="page-title">Database File</h1>
-          <div class="page-sub">${admin ? 'Kelola PFD, P&ID, dan gambar per section dan area. FO/CRO melihat kartu pratinjau, tanpa unggah atau hapus.' : 'PFD dan P&ID per section dan area. Ketuk kartu untuk pratinjau layar penuh.'}</div>
+          <div class="page-sub">${admin ? 'Kelola PFD, P&ID, dan gambar per section dan area. FO/CRO: daftar kiri, pratinjau kanan, klik dua kali layar penuh.' : 'PFD dan P&ID per section dan area. Pilih file untuk pratinjau; ketuk dua kali untuk layar penuh.'}</div>
         </div>
       </div>
       <div class="file-lib ${admin ? 'file-lib-admin' : ''}">
@@ -235,8 +264,7 @@
               ${U.filterCompactBtn(DF_ID, st, dfFilterFields())}
             </div>
           </div>
-          <div class="file-lib-grid mt-16">${grid}</div>
-          ${empty}
+          <div class="mt-16">${explorer}</div>
         </div>
         ${admin ? `<aside class="file-lib-side">${uploadPanel(sec)}</aside>` : ''}
       </div>`;
@@ -275,6 +303,38 @@
     U.bindFilterButtons(document, DF_ID);
     const q = $('#df-q');
     if (q) q.oninput = U.debounce(() => { st.q = q.value; App.render(); }, 400);
+    const pickRow = (id) => {
+      st.selectedId = id;
+      const files = visibleFiles();
+      const f = files.find((x) => x.file_id === id);
+      $$('.file-expl-row').forEach((r) => {
+        const on = r.dataset.id === id;
+        r.classList.toggle('active', on);
+        r.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      const stage = $('#df-preview-stage');
+      if (stage && f) stage.innerHTML = previewStageHtml(f);
+      const bar = $('.file-expl-preview-bar');
+      if (bar && f) {
+        const fsBtn = `<button type="button" class="btn btn-soft btn-sm" data-act="f-open" data-id="${esc(f.file_id)}">${icon('expand', 15)} Layar penuh</button>`;
+        bar.innerHTML = `<div class="file-expl-head min-w-0 grow"><div class="file-expl-head-k">${esc(f.section_code || '')} · ${esc(f.area_code || '')}</div><b class="file-expl-head-t">${esc(f.title)}</b></div>${fsBtn}`;
+        const ob = $('[data-act="f-open"]', bar);
+        if (ob) ob.onclick = () => openViewer(f.file_id);
+      }
+    };
+    $$('[data-act="f-pick"]').forEach((row) => {
+      row.onclick = (ev) => {
+        if (ev.target.closest('[data-act="f-edit"],[data-act="f-del"]')) return;
+        pickRow(row.dataset.id);
+      };
+      row.ondblclick = (ev) => {
+        if (ev.target.closest('[data-act="f-edit"],[data-act="f-del"]')) return;
+        openViewer(row.dataset.id);
+      };
+      row.onkeydown = (ev) => {
+        if (ev.key === 'Enter') { ev.preventDefault(); pickRow(row.dataset.id); }
+      };
+    });
     $$('[data-act="f-open"]').forEach((b) => { b.onclick = () => openViewer(b.dataset.id); });
     $$('[data-act="f-edit"]').forEach((b) => {
       b.onclick = (ev) => {

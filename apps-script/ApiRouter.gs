@@ -770,17 +770,40 @@ var ApiRouter_ = (function () {
     Db_.audit('reports.reopen', cur.name, 'report', r.report_id, p.reason || '');
     return { report: r };
   };
-  handlers['reports.deleteDraft'] = function (db, cur, p) {
-    var i = db.reports.findIndex(function (x) { return x.report_id === p.report_id; });
+  function deleteReportEntity_(db, cur, reportId) {
+    var i = db.reports.findIndex(function (x) { return x.report_id === reportId; });
     if (i < 0) throw new Error('Laporan tidak ditemukan');
     var r = db.reports[i];
-    if (r.status === 'SUBMITTED') throw new Error('Laporan submitted tidak dapat dihapus');
-    if (r.fo_user_id !== cur.user_id && cur.role !== 'ADMIN' && cur.role !== 'SUPERVISOR') throw new Error('Akses ditolak');
+    if (r.status === 'SUBMITTED') {
+      if (cur.role !== 'ADMIN' && cur.role !== 'SUPERVISOR') throw new Error('Laporan submitted hanya dapat dihapus Admin/Supervisor');
+    } else if (r.fo_user_id !== cur.user_id && cur.role !== 'ADMIN' && cur.role !== 'SUPERVISOR') {
+      throw new Error('Akses ditolak');
+    }
     db.reports.splice(i, 1);
-    delete db.draft_versions[p.report_id];
-    Db_.deleteEntity(Config_.SHEETS.REPORTS, p.report_id);
-    Db_.audit('reports.deleteDraft', cur.name, 'report', p.report_id, '');
+    delete db.draft_versions[reportId];
+    Db_.deleteEntity(Config_.SHEETS.REPORTS, reportId);
+    Db_.audit('reports.delete', cur.name, 'report', reportId, r.status || '');
+    return r;
+  }
+  handlers['reports.deleteDraft'] = function (db, cur, p) {
+    deleteReportEntity_(db, cur, p.report_id);
     return {};
+  };
+  handlers['reports.deleteBulk'] = function (db, cur, p) {
+    var ids = p.report_ids || [];
+    if (!ids.length) throw new Error('Tidak ada laporan dipilih');
+    var deleted = 0;
+    var errors = [];
+    ids.forEach(function (id) {
+      try {
+        deleteReportEntity_(db, cur, id);
+        deleted++;
+      } catch (e) {
+        errors.push({ report_id: id, error: String(e && e.message ? e.message : e) });
+      }
+    });
+    if (!deleted && errors.length) throw new Error(errors[0].error || 'Gagal menghapus');
+    return { deleted: deleted, errors: errors };
   };
   handlers['reports.assign'] = function (db, cur, p) {
     Auth_.needRole(cur, 'SUPERVISOR');

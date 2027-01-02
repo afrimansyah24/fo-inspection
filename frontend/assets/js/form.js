@@ -142,7 +142,7 @@
         <div class="section-pills">${sectionPills}<button class="sec-pill" data-sec="all">Semua</button></div>
         <div class="flex gap-8 items-center"><span class="chip ${filterMode.mode === 'all' ? 'active' : ''}" id="f-all">Semua (${counts.total})</span><span class="chip ${filterMode.mode === 'empty' ? 'active' : ''}" id="f-empty">Belum diisi (${counts.total - counts.filled})</span></div>
       </div>
-      <div class="glass card" style="padding:0;overflow:hidden" id="form-body">
+      <div class="glass card" style="padding:0" id="form-body">
         <div class="fc-table-x ic-desktop" id="table-wrap">${renderTable(State.current, counts)}</div>
         <div class="fc-cards" id="cards-wrap" style="padding:10px;display:none">${renderCards(State.current, counts)}</div>
         <div id="form-bottom" class="card" style="border-top:1px solid rgba(11,28,48,.08)">
@@ -363,6 +363,49 @@
       const c = computeCounts(report, tpl);
       const ft = $('#fill-text'); if (ft) ft.textContent = `${c.filled}/${c.total} parameter terisi (${c.pct}%)`;
     }
+    function useChoiceSheet() {
+      return window.matchMedia('(max-width: 1023px)').matches;
+    }
+    function openChoiceSelect(sel) {
+      if (sel.disabled) return;
+      const opts = Array.from(sel.options);
+      const cur = sel.value;
+      const param = U.paramIndex(report)[sel.dataset.leaf];
+      const title = param && param.leaf ? U.leafFullLabel(param.leaf) : 'Pilih nilai';
+      const sheet = overlaySheet(`
+        <div class="flex justify-between items-center gap-12">
+          <div><div class="card-title">Pilih nilai</div><div class="small muted">${esc(title)}</div></div>
+          <button type="button" class="btn btn-ghost btn-icon" data-close="1" aria-label="Tutup">${icon('x')}</button>
+        </div>
+        <div class="choice-sheet-list" role="listbox">
+          ${opts.map((o) => `<button type="button" class="choice-sheet-opt${o.value === cur ? ' active' : ''}" data-val="${esc(o.value)}" role="option">${esc(o.textContent)}</button>`).join('')}
+        </div>`);
+      bindOverlayClose(sheet);
+      $$('.choice-sheet-opt', sheet).forEach((b) => {
+        b.onclick = () => {
+          sel.value = b.dataset.val;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+          sheet.innerHTML = '';
+        };
+      });
+    }
+    function bindChoiceSheet(sel) {
+      if (sel._choiceBound) return;
+      sel._choiceBound = true;
+      const intercept = (ev) => {
+        if (!useChoiceSheet() || sel.disabled) return;
+        ev.preventDefault();
+        sel.blur();
+        if (document.querySelector('.choice-sheet-list')) return;
+        openChoiceSelect(sel);
+      };
+      sel.addEventListener('mousedown', intercept);
+      sel.addEventListener('touchstart', intercept, { passive: false });
+      sel.addEventListener('keydown', (ev) => {
+        if (!useChoiceSheet() || sel.disabled) return;
+        if (ev.key === 'Enter' || ev.key === ' ') { intercept(ev); }
+      });
+    }
     function bindInputs() {
       $$('[data-leaf]').forEach((inp) => {
         if (inp._bound) return; inp._bound = true;
@@ -377,6 +420,7 @@
           markDirty(); refreshCounts();
         });
         inp.addEventListener('change', () => { if (inp.tagName === 'SELECT' || inp.type === 'checkbox') inp.dispatchEvent(new Event('input', { bubbles: true })); });
+        if (inp.tagName === 'SELECT' && !inp.disabled) bindChoiceSheet(inp);
       });
       $$('[data-chk]').forEach((chk) => {
         if (chk._bound) return; chk._bound = true;
