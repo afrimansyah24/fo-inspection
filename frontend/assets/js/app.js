@@ -492,9 +492,6 @@
     const avg = list.length ? Math.round(list.reduce((a, x) => a + (x.progress || 0), 0) / list.length) : 0;
     return { by, total: list.length, avg };
   }
-  function dashKpiMini(label, val, col) {
-    return `<div class="glass kpi" style="min-height:86px;padding:12px"><div class="k-top"><span class="small">${esc(label)}</span></div><div class="k-val" style="font-size:22px;color:${col}">${val}</div></div>`;
-  }
   function siteAreaMonitorCards(s) {
     const keys = Object.keys(s.byArea || {}).sort((a, b) => a.localeCompare(b));
     const list = keys.length ? keys : ['FSF', 'FCF', 'GH'];
@@ -567,7 +564,6 @@
         ${kpiCard('Maintenance Status', `${(st.OPEN || 0) + (st.IN_PROGRESS || 0)} Proses`, `Done ${st.DONE || 0} · Postponed ${st.POSTPONED || 0}`, 'activity', '')}
         ${kpiCard('Item Shutdown', `${c.shutdown || 0} Item`, `Rata-rata ${c.avgShutdownProgress || 0}% progres`, 'power', 'purple')}
       </div>
-      <div class="grid g-4 kpi-grid logsheet-kpi mt-8">${dashKpiMini('Open', st.OPEN || 0, 'var(--open)')}${dashKpiMini('In Progress', st.IN_PROGRESS || 0, 'var(--progress)')}${dashKpiMini('Selesai', st.DONE || 0, 'var(--done)')}${dashKpiMini('Shutdown tiket', st.SHUTDOWN || 0, 'var(--shutdown)')}</div>
       <div class="dash-mid" id="dash-mid">
         <div class="glass card"><div class="card-head"><div class="grow min-w-0"><div class="card-title">Status Inspeksi per Area</div><div class="small muted">Slot submitted & draft aktif — hari ini.</div></div><button class="btn btn-soft btn-sm" data-nav="pdf">${icon('pdf', 14)} Laporan PDF</button></div>
           <div class="flex gap-12 mt-12" style="flex-direction:column">${siteAreaMonitorCards(s)}</div></div>
@@ -601,7 +597,6 @@
         ${kpiCard('Open / Proses', `${st.OPEN || 0} · ${st.IN_PROGRESS || 0}`, `Postponed ${st.POSTPONED || 0}`, 'activity', '')}
         ${kpiCard('Shutdown Queue', `${c.shutdown || 0} Item`, `Rata-rata ${c.avgShutdownProgress || 0}%`, 'power', 'purple')}
       </div>
-      <div class="grid g-4 kpi-grid logsheet-kpi mt-8">${dashKpiMini('Open', st.OPEN || 0, 'var(--open)')}${dashKpiMini('In Progress', st.IN_PROGRESS || 0, 'var(--progress)')}${dashKpiMini('Done', st.DONE || 0, 'var(--done)')}${dashKpiMini('Cancelled', st.CANCELLED || 0, 'inherit')}</div>
       <div class="dash-mid">${dashMaintShutdownPanels(s, true)}</div>
       <div class="glass card"><div class="card-head"><div class="card-title">Tiket terbaru</div><div class="flex gap-8 wrap"><button class="btn btn-soft btn-sm" data-nav="maintenance">Maintenance</button><button class="btn btn-soft btn-sm" data-nav="shutdown">Shutdown</button></div></div>
         <div class="stack-col mt-12">${recent}</div></div>`;
