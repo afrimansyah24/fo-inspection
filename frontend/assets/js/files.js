@@ -167,7 +167,7 @@
 
   function previewStageHtml(f) {
     if (!f || !f.preview_url) {
-      return `<div class="file-expl-empty muted small">Pilih file di daftar. Ketuk dua kali untuk layar penuh.</div>`;
+      return `<div class="file-expl-empty muted small">Pratinjau tidak tersedia.</div>`;
     }
     const isPdf = f.media === 'pdf' || f.mime === 'application/pdf';
     if (isPdf) {
@@ -195,27 +195,31 @@
     </div>`;
   }
   function selectedFile(files) {
-    if (st.selectedId && files.some((f) => f.file_id === st.selectedId)) {
-      return files.find((f) => f.file_id === st.selectedId);
-    }
-    return files[0] || null;
+    if (!st.selectedId) return null;
+    return files.find((f) => f.file_id === st.selectedId) || null;
+  }
+  function previewPanelInnerHtml(f) {
+    return `
+        <div class="file-expl-preview-bar">
+          <div class="file-expl-head min-w-0 grow">
+            <div class="file-expl-head-k">${esc(f.section_code || '')} · ${esc(f.area_code || '')}</div>
+            <b class="file-expl-head-t">${esc(f.title)}</b>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" data-act="f-open" data-id="${esc(f.file_id)}">${icon('expand', 15)} Layar penuh</button>
+          <button type="button" class="btn btn-ghost btn-icon btn-sm file-expl-close" data-act="f-preview-close" aria-label="Tutup pratinjau">${icon('x')}</button>
+        </div>
+        <div id="df-preview-stage" class="file-expl-stage">${previewStageHtml(f)}</div>
+        <div class="file-expl-hint small muted">Klik dua kali baris untuk layar penuh</div>`;
   }
   function explorerHtml(files, admin) {
     const pick = selectedFile(files);
     const list = files.map((f) => listRowHtml(f, pick && f.file_id === pick.file_id, admin)).join('');
-    const head = pick
-      ? `<div class="file-expl-head min-w-0 grow"><div class="file-expl-head-k">${esc(pick.section_code || '')} · ${esc(pick.area_code || '')}</div><b class="file-expl-head-t">${esc(pick.title)}</b></div>`
-      : `<div class="file-expl-head muted small">Pratinjau</div>`;
-    const fsBtn = pick
-      ? `<button type="button" class="btn btn-soft btn-sm" data-act="f-open" data-id="${esc(pick.file_id)}">${icon('expand', 15)} Layar penuh</button>`
+    const preview = pick
+      ? `<div class="file-expl-preview">${previewPanelInnerHtml(pick)}</div>`
       : '';
-    return `<div class="file-explorer glass">
+    return `<div class="file-explorer glass${pick ? ' has-preview' : ''}">
       <div class="file-expl-list" id="df-file-list">${list || '<div class="empty small" style="padding:16px">Tidak ada file.</div>'}</div>
-      <div class="file-expl-preview">
-        <div class="file-expl-preview-bar">${head}${fsBtn}</div>
-        <div id="df-preview-stage" class="file-expl-stage">${previewStageHtml(pick)}</div>
-        <div class="file-expl-hint small muted">Klik daftar untuk pratinjau · klik dua kali untuk layar penuh</div>
-      </div>
+      ${preview}
     </div>`;
   }
 
@@ -247,12 +251,13 @@
   function pageHtml() {
     const sec = uploadSection();
     const files = visibleFiles();
+    if (st.selectedId && !files.some((f) => f.file_id === st.selectedId)) st.selectedId = '';
     const admin = isAdmin();
     const explorer = files.length ? explorerHtml(files, admin) : `<div class="empty glass">${admin ? 'Belum ada file di filter ini. Unggah PFD atau P&ID di panel kanan.' : 'Belum ada PFD/P&ID untuk filter ini.'}</div>`;
     return `<div class="page-head">
         <div class="grow min-w-0">
           <h1 class="page-title">Database File</h1>
-          <div class="page-sub">${admin ? 'Kelola PFD, P&ID, dan gambar per section dan area. FO/CRO: daftar kiri, pratinjau kanan, klik dua kali layar penuh.' : 'PFD dan P&ID per section dan area. Pilih file untuk pratinjau; ketuk dua kali untuk layar penuh.'}</div>
+          <div class="page-sub">${admin ? 'Kelola PFD, P&ID, dan gambar per section dan area. Klik baris untuk pratinjau; tombol silang menutup panel.' : 'PFD dan P&ID per section dan area. Klik baris untuk pratinjau; tutup dengan silang; klik dua kali untuk layar penuh.'}</div>
         </div>
       </div>
       <div class="file-lib ${admin ? 'file-lib-admin' : ''}">
@@ -303,24 +308,47 @@
     U.bindFilterButtons(document, DF_ID);
     const q = $('#df-q');
     if (q) q.oninput = U.debounce(() => { st.q = q.value; App.render(); }, 400);
+    const bindPreviewPanel = (root) => {
+      if (!root) return;
+      const openBtn = $('[data-act="f-open"]', root);
+      if (openBtn) openBtn.onclick = () => openViewer(openBtn.dataset.id);
+      const closeBtn = $('[data-act="f-preview-close"]', root);
+      if (closeBtn) closeBtn.onclick = (ev) => { ev.stopPropagation(); closePreview(); };
+    };
+    const closePreview = () => {
+      st.selectedId = '';
+      const explorer = $('.file-explorer');
+      if (explorer) {
+        explorer.classList.remove('has-preview');
+        const prev = $('.file-expl-preview', explorer);
+        if (prev) prev.remove();
+      }
+      $$('.file-expl-row').forEach((r) => {
+        r.classList.remove('active');
+        r.setAttribute('aria-selected', 'false');
+      });
+    };
     const pickRow = (id) => {
       st.selectedId = id;
       const files = visibleFiles();
       const f = files.find((x) => x.file_id === id);
+      if (!f) return;
+      const explorer = $('.file-explorer');
+      if (!explorer) return;
+      explorer.classList.add('has-preview');
+      let prev = $('.file-expl-preview', explorer);
+      if (!prev) {
+        prev = document.createElement('div');
+        prev.className = 'file-expl-preview';
+        explorer.appendChild(prev);
+      }
+      prev.innerHTML = previewPanelInnerHtml(f);
+      bindPreviewPanel(prev);
       $$('.file-expl-row').forEach((r) => {
         const on = r.dataset.id === id;
         r.classList.toggle('active', on);
         r.setAttribute('aria-selected', on ? 'true' : 'false');
       });
-      const stage = $('#df-preview-stage');
-      if (stage && f) stage.innerHTML = previewStageHtml(f);
-      const bar = $('.file-expl-preview-bar');
-      if (bar && f) {
-        const fsBtn = `<button type="button" class="btn btn-soft btn-sm" data-act="f-open" data-id="${esc(f.file_id)}">${icon('expand', 15)} Layar penuh</button>`;
-        bar.innerHTML = `<div class="file-expl-head min-w-0 grow"><div class="file-expl-head-k">${esc(f.section_code || '')} · ${esc(f.area_code || '')}</div><b class="file-expl-head-t">${esc(f.title)}</b></div>${fsBtn}`;
-        const ob = $('[data-act="f-open"]', bar);
-        if (ob) ob.onclick = () => openViewer(f.file_id);
-      }
     };
     $$('[data-act="f-pick"]').forEach((row) => {
       row.onclick = (ev) => {
@@ -335,6 +363,7 @@
         if (ev.key === 'Enter') { ev.preventDefault(); pickRow(row.dataset.id); }
       };
     });
+    bindPreviewPanel($('.file-expl-preview'));
     $$('[data-act="f-open"]').forEach((b) => { b.onclick = () => openViewer(b.dataset.id); });
     $$('[data-act="f-edit"]').forEach((b) => {
       b.onclick = (ev) => {
