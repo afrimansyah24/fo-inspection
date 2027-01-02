@@ -913,6 +913,69 @@
 
   // ---------- PDF page ----------
   const pf = { mode: 'single', area: 'FSF', date: U.todayStr(), shift: U.currentShift(), previewUrl: null, slotsCache: null, searched: false };
+  const PF_FILTER_ID = 'pdf-dl';
+  const PF_FILTER_FIELDS = [
+    { key: 'date', label: 'Tanggal kerja', type: 'date', empty: '' },
+    {
+      key: 'shift',
+      label: 'Shift',
+      type: 'segment',
+      empty: '',
+      options: [{ v: 'DAY', l: 'Day' }, { v: 'NIGHT', l: 'Night' }],
+    },
+  ];
+  function markPdfFilterDirty() {
+    pf.searched = false;
+    pf.slotsCache = null;
+    pf.previewUrl = null;
+  }
+  function closePdfFullscreen() {
+    const el = $('#pdf-full-viewer');
+    if (el) {
+      if (document.fullscreenElement) {
+        try { document.exitFullscreen(); } catch (e) {}
+      }
+      el.remove();
+    }
+    document.removeEventListener('keydown', onPdfViewerKey);
+  }
+  function onPdfViewerKey(ev) {
+    if (ev.key === 'Escape') { ev.preventDefault(); closePdfFullscreen(); }
+    if (ev.key === 'f' || ev.key === 'F') { ev.preventDefault(); togglePdfFullscreen(); }
+  }
+  function togglePdfFullscreen() {
+    const el = $('#pdf-full-viewer');
+    if (!el) return;
+    if (!document.fullscreenElement) {
+      const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (fn) fn.call(el);
+    } else {
+      try { document.exitFullscreen(); } catch (e) {}
+    }
+  }
+  function openPdfFullscreen(url, title) {
+    if (!url) return;
+    closePdfFullscreen();
+    const host = document.createElement('div');
+    host.id = 'pdf-full-viewer';
+    host.className = 'file-viewer';
+    host.setAttribute('role', 'dialog');
+    host.setAttribute('aria-modal', 'true');
+    host.innerHTML = `
+      <div class="file-viewer-bar">
+        <div class="min-w-0 grow">
+          <div class="file-viewer-kicker">Pratinjau PDF</div>
+          <div class="file-viewer-title">${esc(title || 'PDF')}</div>
+        </div>
+        <button type="button" class="btn btn-soft btn-sm" id="pv-full">${icon('expand', 16)} Layar penuh</button>
+        <button type="button" class="btn btn-ghost btn-icon" id="pv-close" aria-label="Tutup">${icon('x')}</button>
+      </div>
+      <div class="file-viewer-stage"><iframe title="${esc(title || 'PDF')}" src="${esc(url)}"></iframe></div>`;
+    document.body.appendChild(host);
+    document.addEventListener('keydown', onPdfViewerKey);
+    $('#pv-close', host).onclick = closePdfFullscreen;
+    $('#pv-full', host).onclick = togglePdfFullscreen;
+  }
   async function refreshPdfSlots() {
     const slotsCache = {};
     for (const a of ['FSF', 'FCF', 'GH']) {
@@ -944,7 +1007,8 @@
           <div class="glass card"><div class="card-title">Format Output PDF</div><div class="mt-12"><div class="seg seg-full"><button class="${pf.mode === 'single' ? 'active' : ''}" data-pf="mode" data-v="single">Per Area (3 Hal.)</button><button class="${pf.mode === 'combined' ? 'active' : ''}" data-pf="mode" data-v="combined">Gabungan (9 Hal.)</button></div></div>
             ${pf.mode === 'single' ? `<div class="card-title mt-16">Pilih Area Smelter</div><div class="stack-col mt-8" style="gap:8px">${areaPick}</div>` : `<div class="card-title mt-16">Area Digabung</div><div class="small muted mt-8">Urutan halaman: FSF (3) → FCF (3) → Gas Handling (3). Area tanpa laporan tetap dirender sebagai form kosong.</div>`}
           </div>
-          <div class="glass card"><div class="grid g-2" style="gap:10px"><div><div class="card-title">Tanggal</div><input class="input mt-8" type="date" id="pf-date" value="${esc(pf.date)}"></div><div><div class="card-title">Shift</div><div class="seg seg-full mt-8"><button class="${pf.shift === 'DAY' ? 'active' : ''}" data-pf="shift" data-v="DAY">Day</button><button class="${pf.shift === 'NIGHT' ? 'active' : ''}" data-pf="shift" data-v="NIGHT">Night</button></div></div></div>
+          <div class="glass card">
+            <div class="filter-row"><span class="small muted">Filter</span>${U.filterCompactBtn(PF_FILTER_ID, pf, PF_FILTER_FIELDS)}</div>
             ${searchHint}
             <button class="btn btn-gold btn-block mt-12" id="pf-search">${icon('search')} Cari riwayat inspeksi</button>
             <div class="glass card mt-12" style="padding:12px;background:var(--surface-2);box-shadow:none"><div class="card-title small">Sumber Penggabungan Kolom PDF</div><div class="mt-8">${summaryFor(pf.mode === 'single' ? pf.area : 'FSF')}${pf.mode === 'combined' ? `<div class="mt-8">${summaryFor('FCF')}</div><div class="mt-8">${summaryFor('GH')}</div>` : ''}</div></div>
@@ -953,9 +1017,18 @@
             <button class="btn btn-soft btn-block mt-8" id="pf-view" ${(!pdfReady) ? 'disabled' : ''}>${icon('pdf')} Pratinjau PDF</button>
           </div>
         </div>
-        <div class="glass card" style="padding:0;overflow:hidden;background:var(--inverse)">
-          <div class="flex items-center justify-between" style="padding:12px 16px;color:#EAF1FF"><div class="flex items-center gap-8"><span style="color:var(--gold)">${icon('pdf', 16)}</span><b class="small mono">${esc(previewName())}</b></div><span class="small" style="color:#B9C7DB">${pf.mode === 'combined' ? '9 Halaman' : '3 Halaman'}</span></div>
-          <div id="pdf-preview" class="pdf-preview-pane">${pf.previewUrl ? `<iframe src="${esc(pf.previewUrl)}" title="Preview PDF"></iframe>` : `<div class="empty">Tekan <b>Pratinjau PDF</b> untuk melihat hasil overlay pada template resmi — semua nilai Start/End terisi otomatis.</div>`}</div>
+        <div class="glass card pdf-preview-card" style="padding:0;overflow:hidden;background:var(--inverse)">
+          <div class="pdf-preview-head">
+            <div class="flex items-center gap-8 min-w-0">
+              <span style="color:var(--gold)">${icon('pdf', 16)}</span>
+              <b class="small mono" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(previewName())}</b>
+            </div>
+            <div class="flex items-center gap-8 shrink-0">
+              <span class="small" style="color:#B9C7DB">${pf.mode === 'combined' ? '9 Halaman' : '3 Halaman'}</span>
+              ${pf.previewUrl ? `<button type="button" class="btn btn-soft btn-sm" id="pf-full">${icon('expand', 16)} Layar penuh</button>` : ''}
+            </div>
+          </div>
+          <div id="pdf-preview" class="pdf-preview-pane"${pf.previewUrl ? ' title="Klik di sini untuk layar penuh"' : ''}>${pf.previewUrl ? `<iframe src="${esc(pf.previewUrl)}" title="Preview PDF"></iframe>` : `<div class="empty">Tekan <b>Pratinjau PDF</b> untuk melihat hasil overlay pada template resmi — semua nilai Start/End terisi otomatis.</div>`}</div>
         </div>
       </div>`;
   };
@@ -971,10 +1044,28 @@
     return areas.map((a) => specs.find((x) => x.area === a) || { area: a, awal: null, akhir: null });
   }
   App.afterRender.pdf = () => {
-    const markDirty = () => { pf.searched = false; pf.slotsCache = null; pf.previewUrl = null; };
+    const markDirty = () => markPdfFilterDirty();
+    U.registerFilterPanel(PF_FILTER_ID, pf, PF_FILTER_FIELDS, () => {
+      if (!pf.date) pf.date = U.todayStr();
+      if (!pf.shift) pf.shift = U.currentShift();
+      markPdfFilterDirty();
+      App.render();
+    });
+    U.bindFilterButtons(document, PF_FILTER_ID);
     $$('[data-pf]').forEach((b) => b.onclick = () => { pf[b.dataset.pf] = b.dataset.v; markDirty(); App.render(); });
     $$('[data-act="pdf-area"]').forEach((b) => b.onclick = () => { pf.area = b.dataset.a; pf.previewUrl = null; App.render(); });
-    const d = $('#pf-date'); if (d) d.onchange = () => { pf.date = d.value || U.todayStr(); markDirty(); App.render(); };
+    const openPreviewFs = () => {
+      if (pf.previewUrl) openPdfFullscreen(pf.previewUrl, previewName());
+    };
+    const pfFull = $('#pf-full');
+    if (pfFull) pfFull.onclick = (e) => { e.stopPropagation(); openPreviewFs(); };
+    const prevPane = $('#pdf-preview');
+    if (prevPane && pf.previewUrl) {
+      prevPane.onclick = (e) => {
+        if (e.target.tagName === 'IFRAME') return;
+        openPreviewFs();
+      };
+    }
     const searchBtn = $('#pf-search');
     if (searchBtn) searchBtn.onclick = async () => {
       searchBtn.disabled = true;

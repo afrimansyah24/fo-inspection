@@ -251,6 +251,15 @@
   function pageSkeleton() {
     return `<div class="page-skeleton" aria-hidden="true"><div class="sk-line skeleton"></div><div class="sk-block skeleton"></div><div class="sk-line skeleton" style="width:42%;max-width:200px"></div><div class="sk-block skeleton" style="height:88px"></div></div>`;
   }
+  function mainScrollEl(main) {
+    const m = main || $('#main');
+    return (m && m.querySelector('.page-body')) || m;
+  }
+  function scrollMainTop(main) {
+    const el = mainScrollEl(main);
+    if (el) el.scrollTop = 0;
+    else window.scrollTo(0, 0);
+  }
   function wireMainChrome(main, route, sub, keepScroll) {
     const isSub = isSubRoute(route, sub);
     let bt = $('#bottom-tabs');
@@ -270,7 +279,7 @@
         App.render();
       };
     });
-    if (!keepScroll) window.scrollTo(0, 0);
+    if (!keepScroll) scrollMainTop(main);
   }
   // Route yang datanya sudah tersedia di cache → render langsung tanpa skeleton.
   App.isRouteWarm = (route, sub) => {
@@ -334,11 +343,16 @@
     const main = $('#main');
     if (!main) return;
     const body = $('.page-body', main);
-    const scrollY = window.scrollY;
+    const scrollEl = mainScrollEl(main);
+    const scrollY = scrollEl ? scrollEl.scrollTop : window.scrollY;
     if (body) body.innerHTML = html;
     else main.innerHTML = `${mobileTopHtml(route, isSub)}<div class="page-body">${html}</div>`;
     wireMainChrome(main, route, sub, !!opts.keepScroll);
-    if (opts.keepScroll) window.scrollTo(0, scrollY);
+    if (opts.keepScroll) {
+      const el = mainScrollEl(main);
+      if (el) el.scrollTop = scrollY;
+      else window.scrollTo(0, scrollY);
+    }
     runAfterRender(route, sub, params);
   };
 
